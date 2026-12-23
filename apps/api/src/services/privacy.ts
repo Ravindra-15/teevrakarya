@@ -1,0 +1,195 @@
+import type { DeleteAccountInput } from '@teevrakarya/shared';
+import { withTransaction } from '../db/connect';
+import { badRequest, conflict } from '../lib/errors';
+import { verifyPassword } from '../lib/password';
+import { EmailToken } from '../models/email-token.model';
+import { AuditEvent } from '../models/events.model';
+import { Invite } from '../models/invite.model';
+import { Project, ProjectMembership } from '../models/project.model';
+import { RefreshToken, Session } from '../models/session.model';
+import { User, type UserDoc } from '../models/user.model';
+import { Workspace, WorkspaceMembership } from '../models/workspace.model';
+import { toUserDto } from '../serializers';
+import { logSecurityEvent, recordAudit } from './audit';
+import type { SessionService } from './sessions';
+import type { RequestMeta } from './types';
+
+/** DPDP Act 2023 basics: people can download their data and delete their account. */
+export function createPrivacyService({ sessions }: { sessions: SessionService }) {
+  return {
+    async exportData(user: UserDoc) {
+      const [workspaceMemberships, projectMemberships, userSessions, invitesSent, activity] =
+        await Promise.all([
+          WorkspaceMembership.find({ userId: user._id }),
+          ProjectMembership.find({ userId: user._id }),
+          Session.find({ userId: user._id }).sort({ createdAt: -1 }),
+          Invite.find({ invitedBy: user._id }).sort({ createdAt: -1 }),
+          AuditEvent.find({ actorId: user._id }).sort({ at: -1 }).limit(1000),
+        ]);
+      const workspaces = await Workspace.find({
+        _id: {
+          $in: [
+            ...workspaceMemberships.map((m) => m.workspaceId),
+            ...projectMemberships.map((m) => m.workspaceId),
+          ],
+        },
+      });
+      const projects = await Project.find({
+        _id: {
+          $in: [
+            ...projectMemberships.map((m) => m.projectId),
+            ...invitesSent.map((i) => i.projectId),
+          ],
+        },
+      });
+      const workspaceName = new Map(workspaces.map((w) => [w.id, w.name]));
+      const projectName = new Map(projects.map((p) => [p.id, p.name]));
+
+      return {
+        notice:
+          'All personal data Teevrakarya holds about you, as required by India’s Digital Personal Data Protection Act, 2023.',
+        exportedAt: new Date().toISOString(),
+        profile: { ...toUserDto(user), lastLoginAt: user.lastLoginAt?.toISOString() ?? null },
+        workspaces: workspaceMemberships.map((m) => ({
+          workspace: workspaceName.get(m.workspaceId.toString()) ?? 'Unknown',
+          role: m.role,
+          joinedAt: m.createdAt.toISOString(),
+        })),
+        projects: projectMemberships.map((m) => ({
+          project: projectName.get(m.projectId.toString()) ?? 'Unknown',
+          workspace: workspaceName.get(m.workspaceId.toString()) ?? 'Unknown',
+          role: m.role,
+          joinedAt: m.createdAt.toISOString(),
+        })),
+        sessions: userSessions.map((s) => ({
+          startedAt: s.createdAt.toISOString(),
+          lastUsedAt: s.lastUsedAt.toISOString(),
+          device: s.userAgent,
+          ip: s.ip,
+          endedAt: s.revokedAt?.toISOString() ?? null,
+        })),
+        invitesSent: invitesSent.map((i) => ({
+          email: i.email,
+          role: i.role,
+          project: projectName.get(i.projectId.toString()) ?? 'Unknown',
+          sentAt: i.createdAt.toISOString(),
+          status: i.usedAt
+            ? 'accepted'
+            : i.revokedAt
+              ? 'cancelled'
+              : i.expiresAt <= new Date()
+                ? 'expired'
+                : 'pending',
+        })),
+        activity: activity.map((event) => ({
+          action: event.action,
+          target: event.targetType,
+          at: event.at.toISOString(),
+        })),
+      };
+    },
+
+    /**
+     * Removes personal data. History stays, shown as "Deleted user", so projects keep making sense.
+     * Owners of workspaces with other people must hand over ownership first.
+     */
+    async deleteAccount(
+      user: UserDoc,
+      input: DeleteAccountInput,
+      meta: RequestMeta,
+    ): Promise<void> {
+      if (input.confirmEmail !== user.email) {
+        throw badRequest('VALIDATION_ERROR', 'Type your email exactly as shown to confirm.', {
+          fieldErrors: { confirmEmail: 'This does not match your email.' },
+        });
+      }
+      if (
+        user.passwordHash &&
+        !(input.password && (await verifyPassword(user.passwordHash, input.password)))
+      ) {
+        throw badRequest('VALIDATION_ERROR', 'Your password is incorrect.', {
+          fieldErrors: { password: 'Your password is incorrect.' },
+        });
+      }
+
+      const owned = await WorkspaceMembership.find({ userId: user._id, role: 'owner' });
+      const blocking: { id: string; name: string }[] = [];
+      const solo: string[] = [];
+      for (const membership of owned) {
+        const others =
+          (await WorkspaceMembership.countDocuments({
+            workspaceId: membership.workspaceId,
+            userId: { $ne: user._id },
+          })) +
+          (await ProjectMembership.countDocuments({
+            workspaceId: membership.workspaceId,
+            userId: { $ne: user._id },
+          }));
+        const workspace = await Workspace.findById(membership.workspaceId);
+        if (!workspace) continue;
+        if (others > 0) blocking.push({ id: workspace.id, name: workspace.name });
+        else solo.push(workspace.id);
+      }
+      if (blocking.length > 0) {
+        throw conflict(
+          'TRANSFER_OWNERSHIP_REQUIRED',
+          `Hand over ownership of ${blocking.map((w) => w.name).join(', ')} before deleting your account.`,
+          { details: { workspaces: blocking } },
+        );
+      }
+
+      await withTransaction(async (session) => {
+        // Workspaces where nobody else is involved go with the account.
+        // (Operations inside one transaction must run one after another, never in parallel.)
+        if (solo.length > 0) {
+          await Project.deleteMany({ workspaceId: { $in: solo } }, { session });
+          await ProjectMembership.deleteMany({ workspaceId: { $in: solo } }, { session });
+          await Invite.deleteMany({ workspaceId: { $in: solo } }, { session });
+          await WorkspaceMembership.deleteMany({ workspaceId: { $in: solo } }, { session });
+          await Workspace.deleteMany({ _id: { $in: solo } }, { session });
+        }
+        await WorkspaceMembership.deleteMany({ userId: user._id }, { session });
+        await ProjectMembership.deleteMany({ userId: user._id }, { session });
+        await Invite.updateMany(
+          { invitedBy: user._id, usedAt: null, revokedAt: null },
+          { $set: { revokedAt: new Date() } },
+          { session },
+        );
+        await EmailToken.deleteMany({ userId: user._id }, { session });
+        await RefreshToken.deleteMany({ userId: user._id }, { session });
+        await sessions.revokeAll(user.id, 'account_deleted', { session });
+
+        await User.updateOne(
+          { _id: user._id },
+          {
+            $set: {
+              name: 'Deleted user',
+              email: `deleted-${user.id}@deleted.invalid`,
+              passwordHash: null,
+              googleId: null,
+              phoneE164: null,
+              country: null,
+              emailVerifiedAt: null,
+              deletedAt: new Date(),
+            },
+          },
+          { session },
+        );
+        await recordAudit(
+          {
+            actorId: user._id,
+            action: 'user.deleted',
+            targetType: 'user',
+            targetId: user._id,
+            after: { workspacesDeleted: solo.length },
+            meta,
+          },
+          session,
+        );
+      });
+      await logSecurityEvent('account.deleted', { userId: user._id, meta });
+    },
+  };
+}
+
+export type PrivacyService = ReturnType<typeof createPrivacyService>;

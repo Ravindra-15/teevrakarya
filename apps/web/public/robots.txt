@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /$
+Allow: /privacy
+Disallow: /app
+Disallow: /invite

@@ -1,0 +1,21 @@
+{
+  "name": "@teevrakarya/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zod schemas, types, roles and the permission map shared by every Teevrakarya app.",
+  "author": "Ravindra Kumar",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "libphonenumber-js": "^1.13.19",
+    "zod": "^4.6.7"
+  }
+}

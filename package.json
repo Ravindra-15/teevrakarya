@@ -1,0 +1,49 @@
+{
+  "name": "teevrakarya",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Client-progress tracker for software agencies: client feedback in, proof of progress out.",
+  "author": "Ravindra Kumar",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n db,api,worker,web -c magenta,blue,yellow,green \"npm:db\" \"npm:dev:api\" \"npm:dev:worker\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w @teevrakarya/api",
+    "dev:worker": "npm run dev -w @teevrakarya/worker",
+    "dev:web": "npm run dev -w @teevrakarya/web",
+    "db": "npm run db -w @teevrakarya/api",
+    "build": "npm run build -w @teevrakarya/web && npm run build -w @teevrakarya/api && npm run build -w @teevrakarya/worker",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "playwright test",
+    "check": "npm run lint && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

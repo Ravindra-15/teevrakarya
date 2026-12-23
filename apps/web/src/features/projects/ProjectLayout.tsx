@@ -1,0 +1,97 @@
+import { ArrowLeft, FolderX } from 'lucide-react';
+import { Link, NavLink, Outlet, useParams } from 'react-router';
+import { RoleBadge } from '@/components/common/Badges';
+import { EmptyState, ErrorState } from '@/components/common/States';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { usePageTitle } from '@/hooks/use-page-title';
+import { isApiError } from '@/lib/errors';
+import { cn } from '@/lib/utils';
+import type { ProjectOutletContext } from './project-context';
+import { useProject } from './queries';
+
+const TABS = [
+  { to: '', label: 'Overview', end: true },
+  { to: 'members', label: 'People', end: false },
+];
+
+export function ProjectLayout() {
+  const { projectId = '' } = useParams();
+  const project = useProject(projectId);
+  usePageTitle(project.data?.name ?? 'Project');
+
+  if (project.isPending) {
+    return (
+      <div className="grid gap-6" role="status" aria-label="Loading project">
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="h-9 w-72" />
+        <Skeleton className="h-10 w-56" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  if (project.isError) {
+    // 404 means "does not exist or not yours"; the API never says which.
+    return isApiError(project.error, 'NOT_FOUND') ? (
+      <EmptyState
+        icon={FolderX}
+        title="Project not found"
+        description="It may have been removed, or you do not have access to it."
+        action={
+          <Button asChild variant="outline">
+            <Link to="/app/projects">Back to projects</Link>
+          </Button>
+        }
+      />
+    ) : (
+      <ErrorState error={project.error} onRetry={() => void project.refetch()} />
+    );
+  }
+
+  const context: ProjectOutletContext = { project: project.data };
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-3">
+        <Link
+          to="/app/projects"
+          className="inline-flex w-fit items-center gap-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" /> {project.data.workspace.name}
+        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{project.data.name}</h1>
+          <RoleBadge role={project.data.role} />
+        </div>
+      </div>
+
+      <nav
+        aria-label="Project sections"
+        className="-mx-4 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0"
+      >
+        <ul className="flex gap-1">
+          {TABS.map((tab) => (
+            <li key={tab.label}>
+              <NavLink
+                to={tab.to}
+                end={tab.end}
+                className={({ isActive }) =>
+                  cn(
+                    '-mb-px inline-flex h-10 items-center border-b-2 px-3 text-sm font-medium transition-colors',
+                    isActive
+                      ? 'border-primary text-foreground'
+                      : 'border-transparent text-muted-foreground hover:text-foreground',
+                  )
+                }
+              >
+                {tab.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <Outlet context={context} />
+    </div>
+  );
+}

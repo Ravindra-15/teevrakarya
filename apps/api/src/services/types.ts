@@ -1,0 +1,24 @@
+import type { Logger } from 'pino';
+import type { Env } from '../config/env';
+import type { AuditVia } from '../models/events.model';
+import type { JobQueue } from '../queue/types';
+import type { GoogleVerifier } from './google-verifier';
+
+export type { AuditVia };
+
+/** Where a change came from, for the audit and security logs. */
+export interface RequestMeta {
+  ip: string | null;
+  userAgent: string | null;
+  via: AuditVia;
+}
+
+export const SYSTEM_META: RequestMeta = { ip: null, userAgent: null, via: 'system' };
+
+export interface AppDeps {
+  env: Env;
+  logger: Logger;
+  queue: JobQueue;
+  /** null when Google sign-in is not configured. */
+  googleVerifier: GoogleVerifier | null;
+}

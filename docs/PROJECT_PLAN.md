@@ -1,0 +1,287 @@
+# Teevrakarya — project specification
+
+Source of truth for what to build. This file and `../CLAUDE.md` (rules for how to build) are the only sources of truth; any other copy of the plan is out of date and must be ignored.
+
+---
+
+## 1. What Teevrakarya is
+
+A shared workspace where clients send feedback and watch it get built. AI turns messy notes into tasks, and the code itself proves what is done.
+
+- **Problem:** after every client demo someone rewrites screenshots and notes as tasks by hand, and later answers "is point 6 done yet?" by hand. Feedback lives in WhatsApp/email/PDFs, progress lives in Git.
+- **Fix:** client drops feedback in; AI splits it into requests; the team builds; every commit and pull request links back to its request; the client sees live progress.
+- **Users:** small software agencies and freelancers in India, and their clients and team members anywhere in the world.
+- **Constraint:** runs entirely on free tools.
+
+---
+
+## 2. Organisation model
+
+- **Workspace** = one agency account. Has many **projects** (one per client product).
+- **Creating a workspace:** anyone who signs up directly (without an invite) gets their own workspace and becomes its **owner**. They must pass the India rules (section 10).
+- **Workspace roles:** `owner`, `admin`, `member`. These are separate from the 5 project roles (section 3). Owners and admins create projects and invite people.
+- **Several workspaces:** a person can belong to more than one workspace (for example a freelancer working with two agencies, or a client of two agencies).
+- **Invites:** clients cannot create anything without an invite. An invited person (client or team member) joins only the project they were invited to. If someone signs up without an invite, they get a normal agency workspace.
+
+**Workspace decisions (confirmed in Phase 1):**
+- **Owners and admins act as project managers on every project in their workspace.** Whoever creates a project is also added to it as project manager.
+- **Workspace `member`s see only the projects where they hold a project role.** They cannot create projects or manage workspace members.
+- **When an invite is accepted, team roles (PM, tech lead, developer) join the workspace as `member`.** Clients are linked only to their project and never see the workspace.
+- **Only the owner changes workspace roles (admin ↔ member) and transfers ownership.** There is exactly one owner. Admins can remove members, but not admins or the owner. The owner cannot leave without transferring ownership first.
+- **Removing someone from a workspace (or them leaving) removes all their project roles in it at once.**
+- **Managing project members follows invite rights:** you can change the role of, or remove, only someone whose role you could invite. Anyone can leave a project. Nobody changes their own role.
+- **Accepting an invite from the emailed link also verifies that email address.**
+- **An agency account may create more than one workspace.**
+
+- **Project** links any number of **repositories** (e.g. `web` React, `api` Node, `mobile` Flutter, `admin` React), each tagged with its tech stack.
+- **Members** join a project with one project role. Developers can optionally be limited to specific repos.
+- **Meeting** = a group of feedback items (e.g. "19 Dec demo").
+- **Request** = one unit of work. Can need one or more repos. Has a human ID per project: `TK-1`, `TK-2`, …
+
+---
+
+## 3. Roles and permissions
+
+| Action | Project manager | Tech lead | Developer | Client owner | Client member |
+| --- | --- | --- | --- | --- | --- |
+| See requests, board and progress | Yes | Yes | Yes | Yes | Yes |
+| Send feedback and new requests | Yes | Yes | No (internal tasks only) | Yes | Yes |
+| Approve scope and set priority | Yes | No | No | Confirms | No |
+| Move cards and link commits | Yes | Yes | Own assigned work | No | No |
+| Connect repositories and webhooks | Yes | Yes | No | No | No |
+| See commits, pull requests and files | Yes | Yes | Yes | Summary only | Summary only |
+| Write and read team-only comments | Yes | Yes | Yes | No | No |
+| See estimates, budget and change cost | Yes | No | No | Yes | No |
+| Accept or reopen finished work | No | No | No | Yes | No |
+| Invite people | Team and client | Developers | No | Client members | No |
+| See full change history | Yes | Code events | Own actions | Client actions | No |
+
+Rules:
+- Enforced on the server for every API route, Socket.io room, worker job and MCP tool.
+- Hidden fields are removed by the API serializer per role, so they never reach the browser.
+- Cross-project access returns 404.
+- AI summaries, reports and MCP answers are built only from the reader's allowed data.
+- Budget status and estimates: the project manager edits them; the client owner can see them but not edit them.
+- Member lists: everyone in a project sees names and roles; only team roles see email addresses.
+
+---
+
+## 4. Money and commercial info
+
+- **Out of scope:** invoices, payment receipts, bank details. Never stored.
+- **In scope (PM + client owner only):** optional estimate on a change request (hours or ₹ amount, INR), project budget status (on track / at risk / over), in-scope vs paid-change flag.
+- **Developers see:** request, priority, deadline, progress; a change request shows only "Approved change".
+- If an upload looks like an invoice or bank document, the intake job flags it and makes it visible to the PM only.
+
+---
+
+## 5. Features (v1)
+
+1. **Feedback intake** — paste notes, upload screenshots, record voice (browser Web Speech API); group by meeting; single-request form.
+2. **AI request extraction** — split notes into requests (title, type: bug/change/feature, suggested priority, done-when checklist); flag duplicates; client confirms each before work starts.
+3. **Work board** — columns: Requested → Approved → In progress → In review → Done → Client accepted. Drag and drop, assignees, deadlines, filters (meeting, type, person, repo). Live updates.
+4. **Code tracking (GitHub)** — connect one or more repos per project; webhooks for push and pull_request; `TK-12` in a commit links automatically; AI suggests links for commits without IDs, a developer confirms; merged PR on the configured branch moves the request toward Done.
+5. **Client portal** — progress per meeting ("19 Dec demo: 8 of 11 done"); accept or reopen with comment and screenshot; threaded comments, mentions, in-app + email notifications.
+6. **Reports and AI assistant** — one click "Today's priorities" / "Today's progress" as short points ready for WhatsApp; client-friendly release notes; "ask the project" Q&A over the project's own data.
+7. **3D feature map** — requests, commits and files as connected nodes, coloured by repo; click a request to see the code that delivered it.
+8. **MCP server** — see section 9.
+
+Later (v2): learned time estimates, Slack/Discord notifications, GitLab.
+
+---
+
+## 6. End-to-end flow
+
+1. Client sends notes/screenshots.
+2. AI splits them into draft requests.
+3. Client confirms each request.
+4. PM approves and assigns; team builds.
+5. Push / PR arrives by webhook.
+6. Commit is linked to the request (by ID or confirmed AI suggestion).
+7. When every needed repo has a merged, linked PR (or a lead marks a repo not needed), the card moves to Done.
+8. Client accepts (closed) or reopens (back to In progress with their comment).
+
+---
+
+## 7. How data is fetched
+
+**GitHub (push, not polling)**
+1. Lead connects a repo → Teevrakarya registers a webhook.
+2. GitHub POSTs push / pull_request events to `/webhooks/github`.
+3. API verifies the signature, stores the raw event with its delivery ID, replies < 1 s.
+4. Worker job parses commits, links IDs, asks AI to match the rest.
+5. First connect: one-time import of the last 100 commits via Octokit. After downtime: catch-up job from the last seen commit per repo.
+
+**Client uploads**
+1. File → Cloudinary; only the URL is stored.
+2. Worker runs Tesseract.js on screenshots and sends text to the AI adapter.
+3. AI returns JSON; Zod validates; retry once; on failure keep as a plain draft.
+4. Drafts wait for client confirmation.
+
+**Live updates**
+- REST + TanStack Query for loading; Socket.io room per project for changes (`request.moved`, `request.updated`, `comment.added`, …). Room join is permission-checked; events are filtered per role.
+
+---
+
+## 8. AI (free)
+
+| Job | Input | Output | Free option |
+| --- | --- | --- | --- |
+| Split feedback into requests | Notes, screenshot text, voice transcript | Requests as JSON | Groq or Gemini free tier; Ollama locally |
+| Read screenshots | Image | Text | Tesseract.js |
+| Match commits to requests | Commit message + changed files | Best request + score | Transformers.js embeddings + Atlas Vector Search |
+| Daily priorities, progress, release notes | Today's changes | Short points | Same text model |
+| Ask the project | Question + retrieved requests/commits | Answer with links | Same text model |
+
+- One adapter; provider chosen by env var.
+- Cache results; AI only in background jobs; rate-limit per project.
+- Confidence cutoff for commit matching: below it, suggest nothing; above it, a person confirms.
+- If the free limit is hit, jobs wait and retry; the app keeps working without AI.
+
+---
+
+## 9. MCP server
+
+Teevrakarya ships an MCP server so MCP-compatible assistants (Claude Desktop, VS Code, Cursor, or Teevrakarya's own chat on Ollama/Groq) can work with the project in plain language.
+
+- Calls the normal API with the person's personal access token; no data, no extra rights.
+
+| Tool | What it does | Allowed roles |
+| --- | --- | --- |
+| `list_my_requests` | Requests assigned to me, with status | Team roles |
+| `get_request` | One request with comments, repos, linked commits | Anyone who can see it |
+| `get_progress` | Done/pending per meeting or repo | All roles |
+| `update_status` | Move a request | PM, tech lead, assigned developer |
+| `add_comment` | Comment (team-only or shared) | All; team-only for team |
+| `link_commit` | Link a commit to a request | PM, tech lead, developer |
+| `draft_requests_from_notes` | Notes → draft requests | PM, client owner, client member |
+| `write_daily_report` | Today's priorities/progress | PM, tech lead |
+
+Resources: project summary, today's report.
+Safety: personal tokens (hashed, read-only or read-write, 30-day expiry, revocable); write tools flagged so assistants confirm; per-token rate limit; every call logged "via MCP".
+
+---
+
+## 10. India-specific requirements
+
+- **Workspace creators (agencies) only:** country = India, mobile +91 (10 digits, starts 6–9), E.164 storage; friendly "India only for now" message otherwise. No IP blocking. An invited user who later creates their own workspace must pass these checks at that point.
+- **Invited users (clients and team members):** any country. Phone number optional, with any country code (validated, stored in E.164). They choose their own timezone.
+- **Google sign-in:** after Google login, a profile step asks for the phone number. Required (Indian mobile) for workspace creators; optional for invited users.
+- INR currency with `en-IN` formatting for everyone, whatever their country; UTC storage; DD MMM YYYY dates.
+- Times are shown in the viewer's own timezone. Default is Asia/Kolkata (IST) for Indian users; invited users from other countries pick theirs (pre-filled from the browser).
+- MongoDB Atlas in AWS Mumbai (ap-south-1).
+- DPDP Act 2023 basics: consent checkbox + privacy notice at sign-up, purpose-limited data, data export and account deletion, breach log.
+- Optional Hindi labels later (v2); English first.
+
+---
+
+## 11. Security requirements
+
+- Passwords bcrypt ≥ 12 / argon2, strong-password rule, lockout with backoff.
+- Access token 15 min + rotating refresh token (httpOnly, Secure, SameSite cookie), reuse detection, server-side revoke.
+- Email verification; invite links single-use, 7 days, bound to email.
+- Zod on every input; no raw HTML rendering of user content.
+- Helmet, strict CORS allow-list, rate limits on auth/uploads/AI/MCP.
+- Webhook signature (timing-safe), delivery-ID dedupe.
+- Upload size/type checks; Cloudinary storage.
+- Append-only audit log.
+- Optimistic concurrency on requests.
+- Generic errors to clients in production; detailed logs server-side only.
+- Tests for every permission rule and for webhook verification.
+
+---
+
+## 12. Edge cases
+
+| Area | Case | How it is handled |
+| --- | --- | --- |
+| GitHub | Same webhook delivered twice | Store delivery ID; repeat ignored |
+| GitHub | Wrong or missing signature | 401, logged, not processed |
+| GitHub | Teevrakarya was down during pushes | Catch-up job from last seen commit per repo |
+| GitHub | Force-push rewrites history | Missing commits marked "removed"; card not moved back automatically; lead notified |
+| GitHub | Repo renamed, moved, disconnected | Match by GitHub numeric repo ID; disconnected repo keeps links read-only |
+| GitHub | One commit mentions two requests | Linked to both |
+| GitHub | PR closed without merge | Request stays in review; link marked "closed" |
+| Requests | Needs two repos, one merged | Per-repo status; stays In review until all needed repos merged |
+| Requests | Client reopens finished work | Back to In progress with comment; reopen count tracked |
+| Requests | Two people edit the same card | Version field; second save gets "changed by someone else" |
+| Requests | Deleted after commits link to it | Archive, never hard-delete |
+| AI | Broken JSON | Zod rejects, retry once, then plain draft |
+| AI | Free limit reached | Jobs wait and retry; app works without AI |
+| AI | Weak commit match | Below cutoff nothing suggested; above it a person confirms |
+| Access | Developer removed from project | Sessions for that project end; socket rooms drop them |
+| Access | Client calls another project's API | Scoped queries; 404 |
+| Access | Invite link forwarded | Single-use, 7-day, bound to invited email |
+| Files | Huge or unsafe upload | Size/type checks; resize images before OCR |
+| Time | Different time zones | UTC storage; shown in each viewer's own timezone (IST default for Indian users) |
+| India | Non-Indian phone when creating a workspace | Clear "India only for now" message |
+| India | Invited client or team member outside India | Allowed; optional phone with any country code; own timezone |
+| Access | Signs up without an invite | Gets a new agency workspace (India rules apply); never sees other workspaces |
+| Access | Invited person already has an account | Accepts with the same email; joins only that project |
+
+---
+
+## 13. Data model (refined in Phase 1)
+
+Built in Phase 1:
+
+- `User` — name, email (unique), emailVerifiedAt?, passwordHash? (argon2id), googleId? (unique), phoneE164? (required and Indian for agency accounts), country? ("IN" for agency accounts), timezone (IANA, default "Asia/Kolkata"), accountType (agency/invited), consentAt, consentVersion, failedLoginCount, lockedUntil?, lastLoginAt?, deletedAt? (personal fields wiped on deletion), createdAt.
+- `Workspace` — name, ownerId.
+- `WorkspaceMembership` — workspaceId, userId, role (owner/admin/member). A user can have many.
+- `Project` — workspaceId, name, description, keyPrefix ("TK"), counter, budgetStatus? (PM/client owner only), createdBy, archivedAt?, createdAt.
+- `ProjectMembership` — projectId, workspaceId, userId, role, repoIds[] (developer limits, used from Phase 5), addedBy.
+- `Invite` — workspaceId, projectId, email, role, tokenHash (unique), invitedBy, expiresAt (7 days), usedAt?, usedBy?, revokedAt?.
+- `Session` — userId, expiresAt (30 days), lastUsedAt, revokedAt?, revokedReason?, userAgent, ip.
+- `RefreshToken` — sessionId, userId, tokenHash (unique), expiresAt, usedAt? (a used token presented again revokes the session).
+- `EmailToken` — userId, purpose (verify_email/reset_password), tokenHash (unique), expiresAt, usedAt?.
+- `AuditEvent` — workspaceId?, projectId?, actorId, via (web/mcp/webhook/system), action, targetType, targetId, before, after, ip, at. Append-only.
+- `SecurityEvent` — type, userId?, ip, userAgent, details, at. Append-only; the DPDP breach log.
+
+Later phases:
+
+- `Repository` — projectId, githubRepoId (number), fullName, techTags[], defaultBranch, doneBranch, webhookId, lastSeenCommitSha, connectedAt, disconnectedAt?.
+- `Meeting` — projectId, title, date.
+- `Request` — projectId, key ("TK-12"), title, description, type, priority, status, assigneeIds[], repoIds[] (needed), perRepoStatus, meetingId?, isChange, estimate? (PM/client only), confirmedByClientAt?, acceptedAt?, reopenCount, archivedAt?, version, embedding.
+- `CommitLink` — requestId, repositoryId, sha, message, author, url, prNumber?, state (linked/suggested/removed/closed), score?, linkedBy.
+- `Comment` — requestId, authorId, body, visibility (team/shared), attachments[].
+- `Upload` — projectId, meetingId?, cloudinaryUrl, kind, ocrText?, flaggedSensitive.
+- `WebhookDelivery` — deliveryId (unique), event, receivedAt, processedAt?.
+- `McpToken` — userId, name, hash, scope, expiresAt, revokedAt?.
+- `Notification` — userId, type, payload, readAt?.
+
+---
+
+## 14. Build plan (8 phases)
+
+1. **Foundation** — `git init` + `.gitignore` (excludes `.env`), monorepo, TypeScript, lint/test setup, auth (email + Google, with the profile step for phone), India rules for workspace creators, workspace roles and project roles, workspaces/projects, invites, queue interface with BullMQ and Agenda drivers. Deploy a skeleton on day 1.
+2. **Requests and board** — request model, Kanban with drag and drop, comments, team-only notes, audit log, permission middleware + tests.
+3. **Live updates and notifications** — Socket.io rooms, presence, in-app + email notifications.
+4. **AI intake** — uploads, OCR, AI adapter, Zod-checked extraction, client confirmation screen.
+5. **GitHub tracking** — multi-repo connect, webhook endpoint, queue, ID linking, catch-up import, per-repo progress.
+6. **AI matching and assistant** — embeddings, vector search, suggested links, ask-the-project, daily reports.
+7. **Client portal and 3D map** — per-meeting progress, accept/reopen, role-gated estimates, release notes, React Three Fiber graph.
+8. **MCP server and polish** — MCP server with personal tokens, full permission test suite, seed demo data, README with diagrams, demo video.
+
+Each phase ends with something demo-able, passing lint, type-check and tests.
+
+---
+
+## 15. Free services
+
+| Need | Free option |
+| --- | --- |
+| Frontend hosting | Vercel Hobby |
+| Backend + worker | Render free (sleeps when idle) |
+| Database + vectors | MongoDB Atlas M0, Mumbai |
+| Queue | BullMQ + Redis (Docker Desktop) locally; Agenda (MongoDB) kept working as a second driver, chosen by env var, so the app can run without Redis; Upstash free or Agenda when deployed |
+| Files | Cloudinary free |
+| Text AI | Ollama local; Groq / Gemini free tier |
+| Embeddings | Transformers.js |
+| OCR | Tesseract.js |
+| Email | Resend free or Nodemailer + Gmail |
+| Login | Own JWT auth + Google OAuth |
+| GitHub | Webhooks + REST API (Octokit) |
+| Local webhooks | smee.io / ngrok free |
+| UI / 3D | Tailwind, shadcn/ui, Framer Motion, Recharts, Three.js, React Three Fiber, drei |
+
+Total cost: ₹0. Free-tier limits change; check each when signing up.

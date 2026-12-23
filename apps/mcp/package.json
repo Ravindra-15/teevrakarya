@@ -1,0 +1,12 @@
+{
+  "name": "@teevrakarya/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Teevrakarya MCP server (built in Phase 8). Calls the API with a personal token; holds no data.",
+  "author": "Ravindra Kumar",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

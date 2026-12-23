@@ -1,0 +1,120 @@
+# Teevrakarya
+
+**Teevrakarya** (Hindi: *teevra* = fast, *karya* = work) is a client-progress tracker for software agencies. Clients send feedback, AI turns it into requests, the team builds them, and GitHub commits and pull requests prove what is done.
+
+Built for agencies in India; their clients and team members can join from anywhere. Everything runs on free tools and free tiers.
+
+- Spec: [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) · Development rules: [CLAUDE.md](CLAUDE.md)
+- Author: Ravindra Kumar · License: [MIT](LICENSE)
+
+## Status
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| 1. Foundation | Monorepo, auth (email + Google), India rules, roles, workspaces, projects, invites, queue | **Done** |
+| 2. Requests and board | Request model, Kanban, comments, audit log UI | Next |
+| 3–8 | Live updates, AI intake, GitHub tracking, AI matching, client portal + 3D map, MCP server | Planned |
+
+### What works today
+
+- **Agency sign-up (India only):** an Indian mobile number (+91, 10 digits starting 6–9) is required, stored in E.164 format. Anyone else sees a polite "India only for now" message.
+- **Invited people from any country:** clients and team members join from their invite link, with an optional phone number (any country code) and their own timezone.
+- **Sign-in:** email and password (argon2id), or Google. New Google users go through a profile step for consent and phone number, and nothing is stored before they consent.
+- **Sessions:** a 15-minute access token, plus a rotating refresh token in an httpOnly cookie. Reusing an old refresh token revokes the whole session. Accounts lock with backoff after repeated failed sign-ins.
+- **Emails:** single-use email verification and password reset, plus invites that work once, expire after 7 days and are bound to the invited email. All emails are sent by the background worker.
+- **Roles:**
+  - Workspace roles: owner, admin, member.
+  - Project roles: project manager, tech lead, developer, client owner, client member.
+  - Every permission is checked on the server against one shared permission map. Another project's resources return 404.
+  - Commercial fields (budget status) are stripped for roles that may not see them.
+- **DPDP Act basics:**
+  - explicit consent at sign-up and a privacy notice
+  - download your data
+  - delete your account (personal data is wiped; history stays as "Deleted user")
+  - an append-only audit log and security (breach) log
+- **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser["Web app<br/>React + Vite"] -- "/api (same origin)" --> API["API<br/>Express + Zod"]
+  API --> DB[("MongoDB<br/>Atlas Mumbai")]
+  API -- "enqueue jobs" --> Q{{"Queue<br/>Agenda (MongoDB) or BullMQ (Redis)"}}
+  Q --> Worker["Worker<br/>emails, later AI + GitHub"]
+  Worker --> Mail["SMTP / Resend"]
+  Shared["packages/shared<br/>schemas · roles · permission map"] -.-> Browser
+  Shared -.-> API
+  Shared -.-> Worker
+```
+
+```
+apps/
+  web/      React 19, Vite, Tailwind v4, shadcn/ui, TanStack Query, React Hook Form + Zod
+  api/      Express 5: routes → controllers → services → models (Mongoose); queue drivers
+  worker/   Job handlers (email templates and providers); combined API+worker entry for free hosting
+  mcp/      Placeholder; the MCP server comes in Phase 8
+packages/
+  shared/   Zod schemas, DTO types, roles, the permission map, phone/INR/date helpers
+e2e/        Playwright tests (desktop + 360 px phone)
+```
+
+Key design choices:
+
+- **One permission map** ([packages/shared/src/permissions.ts](packages/shared/src/permissions.ts)), used by the API now and by sockets, jobs and MCP tools later. Tests cover every row of the matrix in the spec.
+- **No roles in tokens.** Access is checked against the database on every request, so removing someone from a project takes effect immediately.
+- **Allow-list serializers.** Responses are built field by field, so password hashes or commercial data can never leak by accident.
+- **Transactions** for multi-document writes, such as creating a user, their workspace and the owner membership. That's why the local database runs as a single-node replica set.
+- **Same-origin API.** Vite in development and a Vercel rewrite in production keep the refresh cookie first-party (`SameSite=Strict`). A custom header adds a second CSRF guard.
+
+## Run it locally
+
+**You need:** Node.js 22.13 or newer, and npm 10. MongoDB doesn't need to be running: `npm run db` uses an installed `mongod` if it finds one, otherwise it downloads one (free) the first time. Docker is optional and only needed for the Redis queue.
+
+```bash
+npm install
+cp .env.example .env          # then set JWT_ACCESS_SECRET (and email/Google values if you have them)
+npm run dev                   # starts the database, API, worker and web app together
+```
+
+Open http://localhost:5173.
+
+- The API runs on port 4000. Vite forwards `/api` to it.
+- The local database runs on port 27018, with its data in `.data/mongo`. It doesn't touch any other MongoDB you have.
+- With `EMAIL_PROVIDER=console`, emails (including verification links) are printed in the worker's terminal output.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Database, API, worker and web app with live reload |
+| `npm run db` | Only the local database |
+| `npm run lint` | ESLint (type-aware, React hooks and React Compiler rules), no warnings allowed |
+| `npm run typecheck` | TypeScript `strict` for every package |
+| `npm test` | Unit and API tests (Vitest, Supertest, in-memory MongoDB replica set) |
+| `npm run test:e2e` | Playwright: full sign-up → verify → project → invite → client joins flow, plus phone layout checks |
+| `npm run build` | Production builds of web, API and worker |
+| `npm run check` | Lint + typecheck + tests |
+
+To run the queue on Redis instead of MongoDB, run `docker compose up -d redis` and set `QUEUE_DRIVER=bullmq`.
+
+## Security
+
+Each item below is enforced on the server and covered by tests:
+
+- **Passwords:** argon2id (OWASP parameters), a strong-password rule, and lockout with exponential backoff.
+- **Refresh tokens:** rotating, stored only as SHA-256 hashes, and reuse detection revokes the session. Logout, "sign out everywhere", password changes and resets all revoke sessions on the server.
+- **Input:** Zod validates every input. JSON bodies are limited to 100 KB, and `strictQuery` is on.
+- **HTTP hardening:** Helmet headers, a CORS allow-list, rate limits on auth, email-sending and global routes, and `Cache-Control: no-store` on API responses.
+- **Errors:** clients get generic messages with a request ID. Stack traces stay in the server logs, and secrets are redacted from logs.
+- **Invites:** single-use, 7-day expiry, bound to the invited email. A forwarded link is rejected and logged.
+- **Logs:** the audit and security logs are append-only at the application level. In production, also give the database user insert-only rights on them.
+
+## Deploy (free tiers)
+
+1. **MongoDB Atlas M0:** create a cluster in **AWS Mumbai (ap-south-1)** and copy the connection string.
+2. **Render:** create a Blueprint from [render.yaml](render.yaml). It runs the API and worker in one free web service. Then set the `sync: false` values in the dashboard: `MONGODB_URI`, `WEB_URL`, `CORS_ORIGINS`, SMTP and Google settings.
+3. **Vercel:** import the repo with **Root Directory** `apps/web`, then set `VITE_GOOGLE_CLIENT_ID`. If your Render service has a different URL, update the `/api` rewrite in [apps/web/vercel.json](apps/web/vercel.json).
+4. **Google OAuth:** add the Vercel URL to "Authorized JavaScript origins".
+
+## License
+
+MIT © 2026 Ravindra Kumar

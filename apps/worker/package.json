@@ -1,0 +1,29 @@
+{
+  "name": "@teevrakarya/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Teevrakarya background worker: runs queued jobs such as sending email.",
+  "author": "Ravindra Kumar",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "dev:combined": "tsx watch --clear-screen=false src/combined.ts",
+    "e2e:server": "tsx src/e2e-server.ts",
+    "build": "node ../../scripts/build-node.mjs src/index.ts dist/index.js && node ../../scripts/build-node.mjs src/combined.ts dist/combined.js",
+    "start": "node dist/index.js",
+    "start:combined": "node dist/combined.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@teevrakarya/api": "^0.1.0",
+    "@teevrakarya/shared": "^0.1.0",
+    "nodemailer": "^11.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
+    "mongodb-memory-server-core": "^12.1.0"
+  }
+}

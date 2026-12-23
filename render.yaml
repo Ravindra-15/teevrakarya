@@ -1,0 +1,46 @@
+# Render Blueprint (free tier). Render's free plan has no background workers, so one web
+# service runs the API and the worker together (apps/worker/src/combined.ts) with the
+# Agenda queue on MongoDB Atlas. Singapore is Render's closest region to India; the data
+# itself stays in MongoDB Atlas, AWS Mumbai (ap-south-1).
+services:
+  - type: web
+    name: teevrakarya-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build -w @teevrakarya/worker && npm prune --omit=dev
+    startCommand: node apps/worker/dist/combined.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: '22'
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: WEB_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TRUST_PROXY
+        value: '2'
+      - key: QUEUE_DRIVER
+        value: agenda
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: EMAIL_PROVIDER
+        value: smtp
+      - key: EMAIL_FROM
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: '465'
+      - key: SMTP_SECURE
+        value: 'true'
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false

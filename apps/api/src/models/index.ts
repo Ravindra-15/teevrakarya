@@ -1,0 +1,8 @@
+// Importing this file registers every model, so ensureIndexes() can build all indexes.
+export * from './user.model';
+export * from './session.model';
+export * from './email-token.model';
+export * from './workspace.model';
+export * from './project.model';
+export * from './invite.model';
+export * from './events.model';
