@@ -8,7 +8,6 @@ import { ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { feedbackKeys, useDeleteUpload, useReleaseUpload } from './queries';
@@ -59,13 +58,13 @@ export function ScreenshotGallery({
         </p>
       ) : null}
       {feedback.uploads.length ? (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className="grid grid-cols-2 gap-3">
           {feedback.uploads.map((upload) => (
             <li key={upload.id} className="grid gap-2">
               <button
                 type="button"
                 onClick={() => setViewing(upload)}
-                className="overflow-hidden rounded-lg border bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                className="overflow-hidden rounded-lg border bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 aria-label={`View ${upload.name}`}
               >
                 <img
@@ -75,20 +74,24 @@ export function ScreenshotGallery({
                   width={upload.width}
                   height={upload.height}
                   onError={() => onImageError(upload)}
-                  className="aspect-video w-full object-cover"
+                  className="aspect-video w-full object-contain"
                 />
               </button>
-              <div className="grid gap-1.5">
+              <div className="grid min-w-0 gap-1.5">
                 <p className="truncate text-sm" title={upload.name}>
                   {upload.name}{' '}
                   <span className="text-xs text-muted-foreground">{sizeLabel(upload.bytes)}</span>
                 </p>
                 {upload.held ? (
-                  <Badge className="w-fit gap-1 border-transparent bg-warning-soft text-foreground">
-                    <ShieldAlert aria-hidden="true" />
-                    Held back:{' '}
-                    {upload.heldReasons.map((reason) => SENSITIVE_REASON_LABELS[reason]).join(', ')}
-                  </Badge>
+                  <p className="flex gap-1.5 rounded-md bg-warning-soft px-2 py-1.5 text-xs leading-snug">
+                    <ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Held back:{' '}
+                      {upload.heldReasons
+                        .map((reason) => SENSITIVE_REASON_LABELS[reason])
+                        .join(', ')}
+                    </span>
+                  </p>
                 ) : null}
                 <div className="flex flex-wrap gap-1">
                   {upload.held && feedback.can.moderate ? (

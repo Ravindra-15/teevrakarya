@@ -11,10 +11,10 @@ export function OnlineNow({ people }: { people: PersonRef[] }) {
       className="flex items-center gap-2 text-sm text-muted-foreground"
       title={`Here now: ${names}`}
     >
-      <span className="flex -space-x-2" aria-hidden="true">
+      <span className="flex -space-x-1" aria-hidden="true">
         {shown.map((person) => (
           <span key={person.id} className="relative">
-            <UserAvatar name={person.name} className="size-7 ring-2 ring-background" />
+            <UserAvatar name={person.name} className="size-8 ring-2 ring-background" />
             <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-success ring-2 ring-background" />
           </span>
         ))}

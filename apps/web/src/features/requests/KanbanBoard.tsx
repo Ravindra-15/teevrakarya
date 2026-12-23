@@ -31,6 +31,7 @@ import {
 import { GripVertical } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { useScrollEdges } from '@/hooks/use-scroll-edges';
 import { cn } from '@/lib/utils';
 import { rankAt, type Columns } from './board-utils';
 import { RequestCard } from './RequestCard';
@@ -244,6 +245,8 @@ export function KanbanBoard({ columns, role, userId, onOpen, onMove }: BoardProp
     onMove(request, target, rankAt(withoutCard, Math.min(index, withoutCard.length)));
   }
 
+  const { ref: scrollerRef, style: scrollerStyle } = useScrollEdges<HTMLDivElement>(columns);
+
   return (
     <DndContext
       sensors={sensors}
@@ -263,7 +266,11 @@ export function KanbanBoard({ columns, role, userId, onOpen, onMove }: BoardProp
         },
       }}
     >
-      <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0 lg:snap-none">
+      <div
+        ref={scrollerRef}
+        style={scrollerStyle}
+        className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0 lg:snap-none"
+      >
         {REQUEST_STATUSES.map((status) => (
           <Column
             key={status}

@@ -103,7 +103,7 @@ export function BoardPage() {
 
   return (
     <div className="grid gap-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-64">
             <Search
@@ -169,7 +169,7 @@ export function BoardPage() {
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="View">
             <Button
               size="sm"
@@ -188,14 +188,17 @@ export function BoardPage() {
               <List /> List
             </Button>
           </div>
-          <Button size="sm" variant="outline" onClick={() => setMeetingsOpen(true)}>
-            <CalendarDays /> Meetings
-          </Button>
-          {canCreate ? (
-            <Button size="sm" onClick={() => setCreating(true)}>
-              <Plus /> {project.permissions.includes('request.submit') ? 'New request' : 'New task'}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setMeetingsOpen(true)}>
+              <CalendarDays /> Meetings
             </Button>
-          ) : null}
+            {canCreate ? (
+              <Button size="sm" onClick={() => setCreating(true)}>
+                <Plus />{' '}
+                {project.permissions.includes('request.submit') ? 'New request' : 'New task'}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
 

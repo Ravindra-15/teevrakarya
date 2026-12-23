@@ -226,6 +226,7 @@ export function FeedbackComposer({
             setNotesError(null);
           }}
           rows={7}
+          className="min-h-40"
           maxLength={MAX_FEEDBACK_NOTES}
           placeholder={
             'One point per line works best, for example:\n- Logo is too small on phones\n- Add a WhatsApp chat button'
@@ -246,12 +247,12 @@ export function FeedbackComposer({
         ) : (
           <p
             id={notesHint}
-            className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground"
+            className="flex items-start justify-between gap-4 text-sm text-muted-foreground"
           >
-            <span>
+            <span className="min-w-0">
               Don’t include passwords. Card, account and IFSC numbers are removed automatically.
             </span>
-            <span aria-hidden="true">
+            <span aria-hidden="true" className="shrink-0 tabular-nums">
               {notes.length.toLocaleString('en-IN')}/{MAX_FEEDBACK_NOTES.toLocaleString('en-IN')}
             </span>
           </p>

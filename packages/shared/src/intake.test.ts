@@ -83,6 +83,14 @@ describe('plain drafts (no AI)', () => {
     expect(drafts[2]).toMatchObject({ type: 'bug', priority: 'urgent' });
   });
 
+  it('does not glue a long preamble onto every title', () => {
+    const drafts = plainDrafts({
+      notes: 'From the 19 Dec demo:\n- Pay now button is broken\n- Add a size guide',
+      screenshots: [],
+    });
+    expect(drafts.map((d) => d.title)).toEqual(['Pay now button is broken', 'Add a size guide']);
+  });
+
   it('uses paragraphs when there are no bullets', () => {
     const drafts = plainDrafts({
       notes: 'Make the header sticky.\n\nThe search results should show prices.',

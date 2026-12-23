@@ -142,7 +142,7 @@ export function DraftCard({
           )}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field id={`${id}-type`} label="Type">
+          <Field id={`${id}-type`} label="Type" className="content-start">
             {(control) => (
               <NativeSelect
                 {...control}
@@ -158,6 +158,7 @@ export function DraftCard({
             )}
           </Field>
           <Field
+            className="content-start"
             id={`${id}-priority`}
             label={setsPriority ? 'Priority' : 'How urgent is it?'}
             description={setsPriority ? undefined : 'Your project manager sets the final priority.'}

@@ -216,7 +216,10 @@ function draftFromText(text: string, heading: string | null): DraftFields {
   const flat = collapse(text);
   const firstSentence = /^(.+?[.!?])(\s|$)/.exec(flat)?.[1] ?? flat;
   let title = capitalise(firstSentence.replace(/[.!?]+$/, '').trim());
-  if (heading && heading.length <= 30) title = `${heading}: ${title}`;
+  // Short section names ("Checkout") add context; a preamble ("From the 19 Dec demo") does not.
+  if (heading && heading.length <= 30 && heading.split(/\s+/).length <= 3) {
+    title = `${heading}: ${title}`;
+  }
   title = shortenText(title, 120);
   const description = collapse(firstSentence) === flat ? '' : cleanMultiline(text, 2_000);
   return {
