@@ -13,7 +13,7 @@ import { createFakeGitHub } from '../src/github/fake';
 import { createCodeProcessor } from '../src/github/processor';
 import { signWebhookBody } from '../src/github/signature';
 import { AuditEvent, SecurityEvent } from '../src/models/events.model';
-import { CodeLink, Repository, WebhookDelivery } from '../src/models/github.model';
+import { CodeLink, PullRequest, Repository, WebhookDelivery } from '../src/models/github.model';
 import { createRecordingRealtime } from '../src/realtime/types';
 import { createNotificationService } from '../src/services/notifications';
 import {
@@ -136,6 +136,7 @@ function pullRequest(
     base?: string;
     head?: string;
     draft?: boolean;
+    updatedAt?: string;
   },
 ) {
   return {
@@ -149,7 +150,7 @@ function pullRequest(
       merged: pr.merged ?? false,
       merged_at: pr.merged ? '2026-12-23T12:00:00Z' : null,
       closed_at: pr.state === 'closed' ? '2026-12-23T12:00:00Z' : null,
-      updated_at: '2026-12-23T12:00:00Z',
+      updated_at: pr.updatedAt ?? '2026-12-23T12:00:00Z',
       base: { ref: pr.base ?? 'main' },
       head: { ref: pr.head ?? `feature/${pr.number}` },
       user: { login: 'neha-dev' },
@@ -645,6 +646,35 @@ describe('linking and moving work from GitHub', () => {
     expect((await requestByKey(keys.coupon)).status).toBe('in_review');
     const code = (await codeOf(keys.coupon)).body as RequestCodeDto;
     expect(code.links?.find((link) => link.ref === '13')?.state).toBe('closed');
+  });
+
+  it('ignores pull request news older than what it already has (late deliveries)', async () => {
+    const { key } = await createRequest(team.client_owner, { title: 'Add a size guide' });
+    await approve(key);
+    // GitHub delivered the close (12:05) before the opening (12:00).
+    await deliver(
+      'pull_request',
+      pullRequest(WEB, 'closed', {
+        number: 15,
+        title: `${key} size guide`,
+        state: 'closed',
+        updatedAt: '2026-12-23T12:05:00Z',
+      }),
+    ).expect(202);
+    await ctx.queue.drain();
+    await deliver(
+      'pull_request',
+      pullRequest(WEB, 'opened', {
+        number: 15,
+        title: `${key} size guide`,
+        updatedAt: '2026-12-23T12:00:00Z',
+      }),
+    ).expect(202);
+    await ctx.queue.drain();
+    const code = (await codeOf(key)).body as RequestCodeDto;
+    expect(code.links?.find((link) => link.ref === '15')?.state).toBe('closed');
+    expect((await requestByKey(key)).status).toBe('approved');
+    expect(await PullRequest.findOne({ number: 15 }).lean()).toMatchObject({ state: 'closed' });
   });
 
   it('never moves unapproved work', async () => {

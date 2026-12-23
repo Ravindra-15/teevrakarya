@@ -1,4 +1,5 @@
 import { maskEmail } from '@teevrakarya/shared';
+import type { AssistantProcessor } from '@teevrakarya/api/assistant';
 import type { CodeProcessor } from '@teevrakarya/api/github';
 import type { ProcessFeedback } from '@teevrakarya/api/intake';
 import type { JobQueue } from '@teevrakarya/api/queue';
@@ -13,6 +14,8 @@ export interface WorkerJobDeps {
   processFeedback: ProcessFeedback;
   /** GitHub deliveries, first-connect imports and catch-ups (see @teevrakarya/api/github). */
   code: Pick<CodeProcessor, 'processDelivery' | 'importRepository' | 'catchUpRepository'>;
+  /** Embeddings, suggested links and assistant answers (see @teevrakarya/api/assistant). */
+  assistant: Pick<AssistantProcessor, 'embedRequest' | 'backfill' | 'matchCommits' | 'answer'>;
 }
 
 /** Registers every job handler the worker runs. Payloads arrive already validated by the queue. */
@@ -43,5 +46,23 @@ export function registerJobs(queue: JobQueue, deps: WorkerJobDeps): void {
 
   queue.process('github.catch_up', async (payload, meta) => {
     await deps.code.catchUpRepository(payload.repositoryId, meta);
+  });
+
+  queue.process('ai.embed_request', async (payload) => {
+    await deps.assistant.embedRequest(payload.requestId);
+  });
+
+  queue.process('ai.backfill', async (payload) => {
+    const count = await deps.assistant.backfill(payload.projectId);
+    if (count) deps.logger.info({ count }, 'Embedded requests');
+  });
+
+  queue.process('ai.match_commits', async (payload) => {
+    const count = await deps.assistant.matchCommits(payload.repositoryId, payload.shas);
+    if (count) deps.logger.info({ count, repositoryId: payload.repositoryId }, 'Suggested links');
+  });
+
+  queue.process('ai.answer', async (payload, meta) => {
+    await deps.assistant.answer(payload.answerId, meta);
   });
 }

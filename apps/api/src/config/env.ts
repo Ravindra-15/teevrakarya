@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { embeddingsEnvShape } from './assistant-env';
 import { checkGithubEnv, githubEnvShape } from './github-env';
 import { checkIntakeEnv, storageEnvShape } from './intake-env';
 
@@ -50,8 +51,13 @@ const envSchema = z
     AI_FEEDBACK_PER_HOUR: z.coerce.number().int().min(1).max(1_000).default(20),
     /** GitHub webhook deliveries per IP per 15 minutes. */
     RATE_LIMIT_WEBHOOK: z.coerce.number().int().positive().default(2000),
+    /** Assistant questions and reports per user per hour. */
+    RATE_LIMIT_ASSISTANT: z.coerce.number().int().positive().default(40),
+    /** Assistant answers per project per hour: each one may call the AI provider. */
+    AI_ASK_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(100),
     ...storageEnvShape,
     ...githubEnvShape,
+    ...embeddingsEnvShape,
   })
   .transform((env) => ({
     ...env,

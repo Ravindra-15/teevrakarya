@@ -49,6 +49,10 @@ export const PROJECT_PERMISSIONS = {
   'commercial.edit': ['project_manager'],
   /** Accept or reopen finished work */
   'work.acceptOrReopen': ['client_owner'],
+  /** Ask the project assistant (answers use only what this person may see) */
+  'assistant.ask': PROJECT_ROLES,
+  /** One-click daily reports (priorities, progress), shaped by role */
+  'report.daily': PROJECT_ROLES,
   /** Rename the project and edit its description */
   'project.update': ['project_manager'],
   /** See change history */

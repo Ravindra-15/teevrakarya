@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { Env } from '../config/env';
+import { createAssistantController } from '../controllers/assistant.controller';
 import { createAuthController } from '../controllers/auth.controller';
 import { createFeedbackController } from '../controllers/feedback.controller';
 import { createGithubController } from '../controllers/github.controller';
@@ -39,6 +40,7 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   const notifications = createNotificationsController({ services });
   const feedback = createFeedbackController({ services });
   const github = createGithubController({ services });
+  const assistant = createAssistantController({ services });
 
   const router = Router();
 
@@ -281,6 +283,42 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
     requirePermission('commit.link'),
     limiters.write,
     github.setRepoNeed,
+  );
+
+  // ---- AI suggestions and the assistant (what goes into answers is decided by role in the job) ----
+  scoped.get('/suggestions', requirePermission('code.view'), assistant.suggestions);
+  scoped.post(
+    '/requests/:key/suggestions/:linkId',
+    requirePermission('commit.link', 'commit.linkAssigned'),
+    limiters.write,
+    assistant.decide,
+  );
+  scoped.get(
+    '/assistant/answers',
+    requirePermission('assistant.ask', 'report.daily'),
+    assistant.list,
+  );
+  scoped.get(
+    '/assistant/answers/:answerId',
+    requirePermission('assistant.ask', 'report.daily'),
+    assistant.get,
+  );
+  scoped.delete(
+    '/assistant/answers',
+    requirePermission('assistant.ask', 'report.daily'),
+    assistant.clear,
+  );
+  scoped.post(
+    '/assistant/questions',
+    requirePermission('assistant.ask'),
+    limiters.assistant,
+    assistant.ask,
+  );
+  scoped.post(
+    '/assistant/reports',
+    requirePermission('report.daily'),
+    limiters.assistant,
+    assistant.report,
   );
 
   projectsRouter.use('/:projectId', scoped);

@@ -147,6 +147,9 @@ export interface ICommit {
   files: string[];
   requestNumbers: number[];
   removedAt: Date | null;
+  /** Vector for AI matching (select: false). */
+  embedding?: number[];
+  embeddingModel: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -165,6 +168,8 @@ const commitSchema = new Schema<ICommit>(
     files: { type: [String], default: [] },
     requestNumbers: { type: [Number], default: [] },
     removedAt: { type: Date, default: null },
+    embedding: { type: [Number], default: undefined, select: false },
+    embeddingModel: { type: String, default: null },
   },
   { timestamps: true },
 );
@@ -236,6 +241,8 @@ export interface ICodeLink {
   baseBranch: string | null;
   /** null when linked automatically. */
   linkedBy: Types.ObjectId | null;
+  /** Suggestions: similarity between the commit and the request (0–1). */
+  score: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -255,12 +262,14 @@ const codeLinkSchema = new Schema<ICodeLink>(
     occurredAt: { type: Date, required: true },
     baseBranch: { type: String, default: null },
     linkedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    score: { type: Number, default: null },
   },
   { timestamps: true },
 );
 codeLinkSchema.index({ requestId: 1, repositoryId: 1, kind: 1, ref: 1 }, { unique: true });
 codeLinkSchema.index({ repositoryId: 1, kind: 1, ref: 1 });
 codeLinkSchema.index({ projectId: 1, requestId: 1 });
+codeLinkSchema.index({ projectId: 1, state: 1 });
 
 export type CodeLinkDoc = HydratedDocument<ICodeLink>;
 export const CodeLink = model<ICodeLink>('CodeLink', codeLinkSchema);

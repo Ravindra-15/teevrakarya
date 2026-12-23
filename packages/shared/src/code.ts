@@ -27,8 +27,14 @@ export const CODE_LINK_STATES = [
 ] as const;
 export type CodeLinkState = (typeof CODE_LINK_STATES)[number];
 
-/** Where the key was found. */
-export const CODE_LINK_SOURCES = ['commit_message', 'pull_request', 'branch', 'manual'] as const;
+/** Where the key was found; suggestion: matched by embeddings, waiting for a person. */
+export const CODE_LINK_SOURCES = [
+  'commit_message',
+  'pull_request',
+  'branch',
+  'manual',
+  'suggestion',
+] as const;
 export type CodeLinkSource = (typeof CODE_LINK_SOURCES)[number];
 
 export const IMPORT_STATUSES = ['pending', 'running', 'done', 'failed'] as const;

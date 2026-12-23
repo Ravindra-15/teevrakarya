@@ -16,6 +16,8 @@ export const PERMISSION_LABELS: Record<ProjectPermission, string> = {
   'feedback.viewAll': 'See everyone’s feedback, including held-back screenshots',
   'feedback.viewClient': 'See feedback from the client side',
   'feedback.moderate': 'Delete feedback and release held-back screenshots',
+  'assistant.ask': 'Ask the project assistant (answers use what you can see)',
+  'report.daily': 'Create daily reports to share on WhatsApp',
   'comment.moderate': 'Remove other people’s comments',
   'request.move': 'Move cards on the board',
   'request.moveAssigned': 'Move your own assigned work',

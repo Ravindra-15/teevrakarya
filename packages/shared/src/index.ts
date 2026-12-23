@@ -4,6 +4,7 @@ export * from './permissions';
 export * from './requests';
 export * from './intake';
 export * from './code';
+export * from './assistant';
 export * from './sensitive';
 export * from './ai';
 export * from './realtime';

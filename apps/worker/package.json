@@ -17,6 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@teevrakarya/api": "^0.1.0",
     "@teevrakarya/shared": "^0.1.0",
     "@tesseract.js-data/eng": "^1.0.0",

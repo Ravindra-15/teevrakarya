@@ -1,4 +1,12 @@
+import type { EmbeddingMode } from '@teevrakarya/api/assistant-env';
+import {
+  createAssistantProcessor,
+  createHashingEmbedder,
+  createVectorSearch,
+  type Embedder,
+} from '@teevrakarya/api/assistant';
 import type { GithubEnv } from '@teevrakarya/api/github-env';
+import type { AiAdapter } from '@teevrakarya/shared';
 import {
   createCodeProcessor,
   createGitHubGateway,
@@ -9,6 +17,7 @@ import {
 import type { JobQueue } from '@teevrakarya/api/queue';
 import { createNotificationService } from '@teevrakarya/api/notifications';
 import type { Logger } from 'pino';
+import { createTransformersEmbedder, type LocalEmbedder } from './embedder';
 
 /** The real GitHub App client when it is configured, otherwise none (tracking is off). */
 export function gatewayFromEnv(env: GithubEnv): GitHubGateway | null {
@@ -41,6 +50,8 @@ export function createWorkerCodeProcessor(deps: {
   logger: Logger;
   webUrl: string;
   githubWebUrl: string;
+  /** Commits that mention no request are queued for AI matching only when embeddings are on. */
+  matchCommits: boolean;
 }) {
   const notifications = createNotificationService({
     env: { WEB_URL: deps.webUrl },
@@ -54,5 +65,39 @@ export function createWorkerCodeProcessor(deps: {
     logger: deps.logger,
     notifications,
     webUrl: deps.githubWebUrl,
+    ...(deps.matchCommits ? { queue: deps.queue } : {}),
+  });
+}
+
+/** The embedder EMBEDDINGS asks for: the local model, the hashing one, or none. */
+export function embedderFromEnv(
+  mode: EmbeddingMode,
+  options: { cacheDir: string; logger: Logger },
+): (Embedder & Partial<Pick<LocalEmbedder, 'close'>>) | null {
+  if (mode === 'off') return null;
+  if (mode === 'hashing') return createHashingEmbedder();
+  return createTransformersEmbedder(options);
+}
+
+/** Lets feedback intake find duplicates by meaning; null when embeddings are off. */
+export function intakeSimilarity(embedder: Embedder | null, vectorSearch: 'memory' | 'atlas') {
+  return embedder ? { embedder, vectors: createVectorSearch(vectorSearch) } : null;
+}
+
+export function createWorkerAssistant(deps: {
+  embedder: Embedder | null;
+  vectorSearch: 'memory' | 'atlas';
+  ai: AiAdapter | null;
+  realtime: Realtime;
+  logger: Logger;
+  suggestThreshold?: number;
+}) {
+  return createAssistantProcessor({
+    embedder: deps.embedder,
+    vectors: createVectorSearch(deps.vectorSearch),
+    ai: deps.ai,
+    realtime: deps.realtime,
+    logger: deps.logger,
+    ...(deps.suggestThreshold !== undefined ? { suggestThreshold: deps.suggestThreshold } : {}),
   });
 }

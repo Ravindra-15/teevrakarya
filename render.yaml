@@ -72,3 +72,11 @@ services:
         sync: false
       - key: GITHUB_WEBHOOK_SECRET
         sync: false
+      # AI matching and assistant. The local model (EMBEDDINGS=local) matches better but needs
+      # about 250 MB more memory than the free plan's 512 MB can spare next to OCR, and downloads
+      # 23 MB after every restart; hashing needs neither. See docs/atlas-vector-search.md for
+      # VECTOR_SEARCH=atlas.
+      - key: EMBEDDINGS
+        value: hashing
+      - key: VECTOR_SEARCH
+        value: memory

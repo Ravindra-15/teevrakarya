@@ -16,8 +16,9 @@ Built for agencies in India; their clients and team members can join from anywhe
 | 3. Live updates and notifications | Socket.io rooms, presence, in-app + email notifications | **Done** |
 | 4. AI intake | Notes, voice and screenshots → OCR → AI (or plain) drafts → author checks each | **Done** |
 | 5. GitHub tracking | GitHub App connect, multi-repo, signed webhooks, TK-n linking, automatic moves, catch-up | **Done** |
-| 6. AI matching and assistant | Embeddings, suggested links, ask-the-project, daily reports | Next |
-| 7–8 | Client portal + 3D map, MCP server | Planned |
+| 6. AI matching and assistant | Embeddings, AI-suggested links, duplicates by meaning, ask-the-project, daily reports for WhatsApp | **Done** |
+| 7. Client portal and 3D map | Per-meeting progress, accept/reopen, release notes, 3D feature map | Next |
+| 8. MCP server and polish | MCP server with personal tokens, demo data, demo video | Planned |
 
 ### What works today
 
@@ -56,8 +57,15 @@ Built for agencies in India; their clients and team members can join from anywhe
 - **GitHub tracking:**
   - A project manager or tech lead installs the Teevrakarya GitHub App (read-only) on the agency's GitHub account and connects one or more repositories per project (web, API, mobile…), each with a label, tech tags and a "done branch".
   - Any commit, branch name or pull request mentioning `TK-12` links to that request. The first linked commit moves *Approved* → *In progress*, an open pull request moves it to *In review*, and a pull request merged into the done branch moves it to *Done* once every needed repository is merged (a lead can mark a repository not needed). Cards never move backwards on their own.
-  - Force-pushes mark lost commits as removed and notify the leads; closed pull requests are marked closed; renamed repositories are followed by GitHub's numeric id; uninstalling disconnects repositories but keeps their links read-only; after a restart each repository catches up from its last seen commit.
+  - Force-pushes mark lost commits as removed and notify the leads; closed pull requests are marked closed; late or out-of-order deliveries never roll a pull request back; renamed repositories are followed by GitHub's numeric id; uninstalling disconnects repositories but keeps their links read-only; after a restart each repository catches up from its last seen commit.
   - The team sees commits and pull requests; clients see only per-repository progress and counts. Developers can be limited to some repositories. Leads can link or unlink code by hand; an unlinked commit never comes back automatically.
+- **AI matching:**
+  - Every request gets an embedding in the background: Transformers.js with all-MiniLM-L6-v2, running in the worker (free, private, about 23 MB downloaded once). A small word-hashing embedder replaces it on tiny servers and in tests.
+  - Commits that mention no `TK-n` key are compared with the requests being worked on (approved, in progress or in review). Above a confidence cutoff, the closest request gets an "AI suggested" link with its match score. A lead or the assigned developer confirms it, which moves the card like any link, or rejects it, and it is never suggested again. Below the cutoff nothing is suggested. Clients never see suggestions.
+  - Feedback drafts are flagged as likely duplicates by meaning as well as by title words ("Cart empties after refresh" ≈ "Items disappear from the cart when the page is reloaded").
+- **Assistant:**
+  - **Ask the project:** anyone in a project can ask in plain words ("Is the coupon bug fixed?"). The worker finds the requests that person may see, gives the AI only those facts, and keeps only citations to requests it was given. With AI off, the closest requests are shown instead. Answers are private to the person who asked, kept 30 days, and can be cleared.
+  - **Daily reports:** "Today's priorities" and "Today's progress" are shaped by role: a PM sees what waits for approval, a client owner what waits for their confirmation, a developer their own work. They come as short points ready to copy or share on WhatsApp. The AI may rephrase the points, but a line naming any request outside the facts is rejected and the plain template is used.
 - **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
 
 ## Architecture
@@ -67,9 +75,10 @@ flowchart LR
   Browser["Web app<br/>React + Vite"] -- "/api (same origin)" --> API["API<br/>Express + Zod"]
   API --> DB[("MongoDB<br/>Atlas Mumbai")]
   API -- "enqueue jobs" --> Q{{"Queue<br/>Agenda (MongoDB) or BullMQ (Redis)"}}
-  Q --> Worker["Worker<br/>emails · OCR · AI drafts"]
+  Q --> Worker["Worker<br/>emails · OCR · AI drafts<br/>embeddings · assistant"]
   Worker --> Mail["SMTP / Resend"]
   Worker -. "optional" .-> AI["Ollama / Groq / Gemini"]
+  Worker --> Model["Transformers.js<br/>all-MiniLM-L6-v2 (local)"]
   GitHub["GitHub App<br/>(read-only)"] -- "signed webhooks" --> API
   Worker -- "import · catch-up · force-push checks" --> GitHub
   Worker -- "live events via MongoDB outbox" --> DB
@@ -84,7 +93,8 @@ flowchart LR
 apps/
   web/      React 19, Vite, Tailwind v4, shadcn/ui, TanStack Query, React Hook Form + Zod
   api/      Express 5: routes → controllers → services → models (Mongoose); queue drivers
-  worker/   Job handlers (email, OCR, feedback intake); combined API+worker entry for free hosting
+  worker/   Job handlers (email, OCR, feedback intake, GitHub, embeddings, assistant); combined
+            API+worker entry for free hosting
   mcp/      Placeholder; the MCP server comes in Phase 8
 packages/
   shared/   Zod schemas, DTO types, roles, the permission map, phone/INR/date helpers
@@ -98,7 +108,8 @@ Key design choices:
 - **Allow-list serializers.** Responses are built field by field, so password hashes or commercial data can never leak by accident.
 - **Transactions** for multi-document writes, such as creating a user, their workspace and the owner membership. That's why the local database runs as a single-node replica set.
 - **Same-origin API.** Vite in development and a Vercel rewrite in production keep the refresh cookie first-party (`SameSite=Strict`). A custom header adds a second CSRF guard.
-- **AI never trusted.** Every model reply is parsed and validated with Zod, retried once, cached, and falls back to plain drafts. A person always checks a draft before it becomes a request.
+- **AI never trusted.** Every model reply is parsed and validated with Zod, retried once and cached only once valid. Each job has a fallback: plain drafts, the closest requests, or the report template. A person always checks a draft or a suggested link before it counts.
+- **The assistant knows only what you may see.** Its facts are built per person with the same rules as the API: a client's question never gives the AI internal tasks, team-only comments, code or money, and a developer's never includes estimates or budget status.
 - **Worker → browser live updates.** The worker writes events to a MongoDB outbox; the API relays them to Socket.io with a change stream, so a screenshot read in another process still updates the screen.
 
 ## Run it locally
@@ -124,7 +135,7 @@ Open http://localhost:5173.
 | `npm run lint` | ESLint (type-aware, React hooks and React Compiler rules), no warnings allowed |
 | `npm run typecheck` | TypeScript `strict` for every package |
 | `npm test` | Unit and API tests (Vitest, Supertest, in-memory MongoDB replica set) |
-| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), GitHub connect → linking → live moves (fake GitHub, signed webhooks), and phone layouts |
+| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), GitHub connect → linking → live moves (fake GitHub, signed webhooks), the assistant (questions, daily reports, an AI-suggested link confirmed), and phone layouts |
 | `npm run build` | Production builds of web, API and worker |
 | `npm run check` | Lint + typecheck + tests |
 
@@ -137,6 +148,8 @@ To run the queue on Redis instead of MongoDB, run `docker compose up -d redis` a
 - **Gemini free tier:** create a key at aistudio.google.com, then set `AI_PROVIDER=gemini` and `GEMINI_API_KEY`.
 
 Screenshots are stored in MongoDB by default. To use Cloudinary's free tier, set `FILE_STORAGE=cloudinary` and `CLOUDINARY_URL`.
+
+**AI matching and the assistant (free, local).** With `EMBEDDINGS=local` (the default), the worker downloads all-MiniLM-L6-v2 (about 23 MB) into `.data/models` the first time it needs it, then works offline. It uses about 250 MB of memory. `EMBEDDINGS=hashing` needs no download and little memory but matches shared words only, and `off` turns suggested links and duplicates by meaning off. The assistant works without an AI provider: it shows the closest requests and template reports. With `AI_PROVIDER` set, it writes answers and rephrases reports. For large projects, see [docs/atlas-vector-search.md](docs/atlas-vector-search.md). Run `TK_MODEL_TESTS=1 npm test -w @teevrakarya/worker` to test the real model too.
 
 **GitHub tracking (optional, free).** Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps):
 
@@ -163,12 +176,14 @@ Each item below is enforced on the server and covered by tests:
 - **Background jobs re-check access:** a feedback job whose author lost access is cancelled instead of processed.
 - **GitHub webhooks:** the HMAC-SHA256 signature (`X-Hub-Signature-256`) is checked on the raw body with a constant-time compare before anything is parsed; failures get 401 and a security-log entry. Each delivery id is stored once (repeats are ignored), work is queued and the endpoint answers at once. Only repositories actively connected, matched by GitHub's numeric id **and** installation id, are processed; keys link only within that repository's project; author emails are never stored and payloads are deleted once processed.
 - **GitHub App, not personal tokens:** read-only permissions, installation tokens that expire within an hour and live only in memory. Linking an installation needs a one-time state (bound to the person and project, 10 minutes) **and** GitHub confirming, with the person's own sign-in, that they can manage that installation, so a forged `installation_id` cannot claim someone else's repositories. Links to GitHub are built from the configured host, never taken from payloads.
+- **Assistant:** questions and reports run only in background jobs, which check the person's access again before answering. Limits apply per person and per project per hour. The AI gets only facts that person may see (built with the API's rules; internal tasks are removed again for clients), fenced as data. Replies are validated with Zod, citations outside the given facts are dropped, and only valid replies are cached (7 days). Answers are private to the person who asked, deleted after 30 days, and included in the data export.
+- **Suggested links:** team only, and a person always decides: leads on any request, developers on their own assigned work. Decisions are atomic (if two people decide at once, one gets a conflict) and audited. A rejected suggestion never comes back, and embeddings are never sent to the browser.
 - **Logs:** the audit and security logs are append-only at the application level. In production, also give the database user insert-only rights on them.
 
 ## Deploy (free tiers)
 
 1. **MongoDB Atlas M0:** create a cluster in **AWS Mumbai (ap-south-1)** and copy the connection string.
-2. **Render:** create a Blueprint from [render.yaml](render.yaml). It runs the API and worker in one free web service. Then set the `sync: false` values in the dashboard: `MONGODB_URI`, `WEB_URL`, `CORS_ORIGINS`, SMTP, Google and (optionally) GitHub App settings. The GitHub App's webhook URL is `https://<your-render-service>/api/v1/webhooks/github`.
+2. **Render:** create a Blueprint from [render.yaml](render.yaml). It runs the API and worker in one free web service. Then set the `sync: false` values in the dashboard: `MONGODB_URI`, `WEB_URL`, `CORS_ORIGINS`, SMTP, Google and (optionally) GitHub App settings. The GitHub App's webhook URL is `https://<your-render-service>/api/v1/webhooks/github`. The blueprint uses `EMBEDDINGS=hashing` to fit the free plan's 512 MB; on a plan with more memory, switch to `local` for better matches.
 3. **Vercel:** import the repo with **Root Directory** `apps/web`, then set `VITE_GOOGLE_CLIENT_ID`. If your Render service has a different URL, update the `/api` rewrite in [apps/web/vercel.json](apps/web/vercel.json).
 4. **Google OAuth:** add the Vercel URL to "Authorized JavaScript origins".
 

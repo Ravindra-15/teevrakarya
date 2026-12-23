@@ -19,7 +19,8 @@ import {
 } from '@teevrakarya/api/server';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { createFileMailer } from './email/mailer';
-import { createWorkerCodeProcessor } from './code';
+import { createWorkerAssistant, createWorkerCodeProcessor, intakeSimilarity } from './code';
+import { createHashingEmbedder } from '@teevrakarya/api/assistant';
 import { registerJobs } from './jobs';
 import { createTesseractReader } from './ocr';
 
@@ -64,7 +65,10 @@ const env = parseEnv({
   RATE_LIMIT_EMAIL: '100000',
   RATE_LIMIT_WRITE: '100000',
   RATE_LIMIT_UPLOAD: '100000',
+  RATE_LIMIT_ASSISTANT: '100000',
   AI_FEEDBACK_PER_HOUR: '1000',
+  AI_ASK_PER_HOUR: '1000',
+  EMBEDDINGS: 'hashing',
   // A fake GitHub App: the browser tests sign webhooks with this secret.
   GITHUB_APP_ID: '1',
   GITHUB_APP_SLUG: 'teevrakarya-e2e',
@@ -75,7 +79,8 @@ const env = parseEnv({
     process.env.E2E_GITHUB_WEBHOOK_SECRET ?? 'e2e-github-webhook-secret-0123456789',
 });
 
-// What the fake GitHub account can see: two repositories, one commit already on main.
+// What the fake GitHub account can see: three repositories (the admin one belongs to the
+// assistant test, so the specs never compete for a repository), one commit already on main.
 const github = createFakeGitHub({ webUrl });
 github.addInstallation(
   {
@@ -88,6 +93,7 @@ github.addInstallation(
   [
     { id: 9001, fullName: 'verma-digital/shopkart-web', private: true, defaultBranch: 'main' },
     { id: 9002, fullName: 'verma-digital/shopkart-api', private: true, defaultBranch: 'main' },
+    { id: 9003, fullName: 'verma-digital/shopkart-admin', private: true, defaultBranch: 'main' },
   ],
 );
 github.addCommit('verma-digital/shopkart-web', 'main', {
@@ -118,6 +124,8 @@ const api = createApiServer({
 });
 // Real OCR with the bundled English data; AI stays off, so drafts come from the plain splitter.
 const reader = createTesseractReader(logger);
+// Word-hashing embeddings: no model download in browser tests.
+const embedder = createHashingEmbedder();
 registerJobs(queue, {
   mailer: createFileMailer(outbox),
   logger,
@@ -127,6 +135,7 @@ registerJobs(queue, {
     ai: null,
     realtime: api.realtime,
     logger,
+    similarity: intakeSimilarity(embedder, 'memory'),
   }),
   code: createWorkerCodeProcessor({
     gateway: github.gateway,
@@ -135,6 +144,15 @@ registerJobs(queue, {
     logger,
     webUrl,
     githubWebUrl: 'https://github.com',
+    matchCommits: true,
+  }),
+  // AI stays off: answers come from search and reports from the templates.
+  assistant: createWorkerAssistant({
+    embedder,
+    vectorSearch: 'memory',
+    ai: null,
+    realtime: api.realtime,
+    logger,
   }),
 });
 await queue.start();

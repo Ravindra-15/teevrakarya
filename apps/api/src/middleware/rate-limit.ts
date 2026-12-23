@@ -45,6 +45,8 @@ export function createRateLimiters(env: Env) {
     write: limiter(FIFTEEN_MINUTES, env.RATE_LIMIT_WRITE, userOrIp),
     /** GitHub webhook deliveries, per IP (GitHub sends bursts after big pushes). */
     webhook: limiter(FIFTEEN_MINUTES, env.RATE_LIMIT_WEBHOOK),
+    /** Assistant questions and daily reports, per user. */
+    assistant: limiter(ONE_HOUR, env.RATE_LIMIT_ASSISTANT, userOrIp),
     /** Sending feedback with screenshots, per user. */
     upload: limiter(ONE_HOUR, env.RATE_LIMIT_UPLOAD, userOrIp),
   };

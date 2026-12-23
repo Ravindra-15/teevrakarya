@@ -5,8 +5,11 @@ import {
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
+  Check,
   Link2,
   Loader2,
+  Sparkles,
+  X,
   Unlink,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -23,11 +26,18 @@ import { cn } from '@/lib/utils';
 import {
   LINK_SOURCE_LABELS,
   LINK_STATE_LABELS,
+  matchText,
   PROGRESS_STYLES,
   progressLabel,
   safeExternalUrl,
 } from './code-text';
-import { useLinkCode, useRequestCode, useSetRepoNeed, useUnlinkCode } from './queries';
+import {
+  useDecideSuggestion,
+  useLinkCode,
+  useRequestCode,
+  useSetRepoNeed,
+  useUnlinkCode,
+} from './queries';
 
 function LinkIcon({ link, className }: { link: CodeLinkDto; className: string }) {
   if (link.kind === 'commit')
@@ -246,6 +256,7 @@ export function RequestCodeSection({
   const code = useRequestCode(project.id, request.key);
   const unlink = useUnlinkCode(project.id, request.key);
   const setNeed = useSetRepoNeed(project.id, request.key);
+  const decide = useDecideSuggestion(project.id);
 
   return (
     <section aria-labelledby={`code-${request.id}`} className="grid gap-3">
@@ -359,6 +370,75 @@ export function RequestCodeSection({
                 />
               ))}
             </ul>
+          ) : null}
+
+          {code.data.suggestions?.length ? (
+            <div className="grid gap-2 rounded-lg border border-dashed p-3">
+              <p className="flex items-center gap-1.5 text-sm font-medium">
+                <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                Suggested by AI
+              </p>
+              <p className="text-xs text-muted-foreground">
+                These commits mention no request, but read like this one. Nothing links until
+                someone confirms.
+              </p>
+              <ul className="divide-y">
+                {code.data.suggestions.map((link) => (
+                  <li key={link.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <div className="grid min-w-0 flex-1 gap-0.5">
+                      <p
+                        className="line-clamp-2 text-sm font-medium wrap-break-word"
+                        title={link.title}
+                      >
+                        {link.title || link.shortRef}
+                      </p>
+                      <p className="flex flex-wrap gap-x-1 text-xs text-muted-foreground">
+                        <code className="font-mono">{link.shortRef}</code>
+                        <span className="whitespace-nowrap">· {link.repository.label}</span>
+                        {link.author ? (
+                          <span className="whitespace-nowrap">· {link.author}</span>
+                        ) : null}
+                      </p>
+                    </div>
+                    <Badge variant="secondary">{matchText(link.score)}</Badge>
+                    {link.canUnlink ? (
+                      <span className="flex gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={decide.isPending}
+                          onClick={() =>
+                            decide.mutate(
+                              { requestKey: request.key, linkId: link.id, accept: true },
+                              {
+                                onSuccess: () => toast.success(`${link.shortRef} linked.`),
+                                onError: (error) => toast.error(errorMessage(error)),
+                              },
+                            )
+                          }
+                        >
+                          <Check /> Confirm
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={decide.isPending}
+                          aria-label={`Not this: ${link.shortRef}`}
+                          onClick={() =>
+                            decide.mutate(
+                              { requestKey: request.key, linkId: link.id, accept: false },
+                              { onError: (error) => toast.error(errorMessage(error)) },
+                            )
+                          }
+                        >
+                          <X /> Not this
+                        </Button>
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
 
           {code.data.can.link ? (

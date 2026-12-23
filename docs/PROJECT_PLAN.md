@@ -110,7 +110,7 @@ Rules:
 - **Invoices and bank details:** screenshots whose text looks like an invoice, bank details, a card or a PAN/GSTIN are held back: never sent to AI, their text not kept, visible to project managers only (who are notified and can delete or release a false alarm). Card numbers, bank account numbers, IFSC codes and PANs are removed from typed notes before anything is saved.
 - **AI:** off by default. When on (Ollama, Groq or Gemini, all free), it runs only in the worker; its answer is validated with Zod, retried once, and replaced by a plain line-by-line split when unusable. A busy provider makes the job retry later; on the last try the plain split is used. Answers are cached for 30 days. Each project may send 20 batches per hour.
 - **Voice:** the browser's Web Speech API (English (India), Hindi, English (US)); only the text reaches Teevrakarya.
-- **Duplicates:** each draft is compared with the project's open requests the author can see; a close match is shown as "Looks like TK-12" (word overlap now, embeddings in Phase 6).
+- **Duplicates:** each draft is compared with the project's open requests the author can see; a close match is shown as "Looks like TK-12" (by title words; by meaning too since Phase 6).
 
 **Code tracking (decided in Phase 5):**
 - **Connecting GitHub:** through a GitHub App with read-only permissions (Contents, Metadata, Pull requests), never personal tokens. Project managers and tech leads install it; an installation is linked to the workspace only after GitHub confirms, with the person's own sign-in, that they can manage it. Each GitHub repository can be connected to one project at a time, so a key like `TK-12` is never ambiguous.
@@ -119,6 +119,15 @@ Rules:
 - **Needed repositories:** every repository with linked code counts as needed; a lead can add a repository as needed or mark one not needed (which can finish the request). Disconnected repositories no longer hold a request back.
 - **Edge cases:** force-pushed commits are marked removed (cards stay where they are; leads get a notification); a pull request closed without merging is marked closed; renamed or transferred repositories are followed by GitHub's numeric id; uninstalling the app or removing a repository from it disconnects the repository and keeps its links read-only; the first connect imports the last 100 commits and 50 pull requests (links only, no moves); after a restart, or on "Sync now", each repository catches up from its last seen commit.
 - **Who sees code:** PMs, tech leads and developers see commits, pull requests and changed files; developers may be limited to some repositories by a lead. Clients see only per-repository progress and counts, never commit messages, titles, authors or links. Code events are team-only in the history; tech leads see code events and moves made by GitHub.
+
+**AI matching and assistant (decided in Phase 6):**
+- **Embeddings:** Transformers.js with `all-MiniLM-L6-v2` (quantised, 384 dimensions) in the worker, downloaded once (about 23 MB) into `MODELS_DIR`; `EMBEDDINGS=local|hashing|off` (hashing is a word-hashing fallback for small servers and tests). A request is embedded when it is created and when its title, description or done-when checks change (unchanged text is skipped by hash). Each vector records its model, so vectors from different models are never compared; the worker backfills missing ones when it starts. Texts are cut to about 1,000 characters (the model reads about 256 tokens) and embedded 8 at a time to keep memory flat.
+- **Vector search:** `VECTOR_SEARCH=memory` (cosine similarity in the worker) or `atlas` (`$vectorSearch` with the index in `docs/atlas-vector-search.md`). Every search is filtered by project and model, and by `internal: false` for clients.
+- **Suggested links:** after a push or a catch-up (not the first import), commits that mention no key are compared with requests that are approved, in progress or in review. If the best match reaches the cutoff (0.5 for the local model, 0.45 for hashing; `AI_SUGGEST_THRESHOLD` overrides), a code link in state `suggested` is created with its score. PMs and tech leads decide on any request, developers only on their assigned work. Confirming turns it into a manual link and runs the usual forward-only moves; rejecting dismisses it for good. Suggestions and their history are team-only.
+- **Duplicates by meaning:** a feedback draft with no title-word match is compared by embedding with the requests its author can see (internal tasks only for team authors). From 0.65 (local model) or 0.6 (hashing) it is flagged as a likely duplicate. If embedding fails, word matches still apply.
+- **Ask the project:** every project role may ask (`assistant.ask`), up to 500 characters. The worker checks access again, finds up to 10 requests the person may see (keys named in the question, meeting titles, vector search, then words), and writes their facts with that person's rules: money only for PMs and client owners, code titles for the team and counts for clients, comments by visibility, no internal tasks for clients. The AI answers in JSON (at most 1,500 characters plus cited keys); keys outside the facts are dropped. With AI off or failing, the closest requests are listed instead. Answers are visible only to the person who asked, kept 30 days, clearable, and part of the data export.
+- **Daily reports:** every project role (`report.daily`). *Today's priorities* starts with the person's own section (PM: waiting for approval; client owner: waiting for their confirmation and ready to check; developer: their assigned work; tech lead: in review; client member: their requests in progress), then overdue, due today, and urgent or high priority; at most 8 items a section, each request once. *Today's progress* lists what was accepted, done, reopened, moved to review, approved or created today in the viewer's timezone, and for the team how many commits were linked. Reports come from a template; the AI may rephrase them (at most 14 lines), but one line naming an unknown key rejects the whole reply. They are WhatsApp-ready (`*bold*` and bullets) with Copy and a `wa.me` share link.
+- **Limits:** 40 questions and reports per person per hour (`RATE_LIMIT_ASSISTANT`) and 100 per project per hour (`AI_ASK_PER_HOUR`); valid AI replies are cached for 7 days.
 
 ---
 
@@ -196,6 +205,7 @@ Later (v2): learned time estimates, Slack/Discord notifications, GitLab.
 - Providers (Phase 4): `AI_PROVIDER=none|ollama|groq|gemini`; default models `llama3.2`, `llama-3.3-70b-versatile`, `gemini-2.5-flash` (override with `AI_MODEL`). The Gemini key is sent in a header, never in the URL.
 - Prompt safety: feedback is fenced as data and the model is told to ignore instructions inside it; its output can only become drafts that a person checks.
 - OCR: Tesseract.js with the English data bundled in `node_modules` (no download at runtime), one image at a time per worker.
+- Phase 6: embeddings and vector search as described in section 3; the assistant's prompts fence the facts as data, and the facts hold only what the reader may see. Every reply is validated with Zod and only valid replies are cached.
 
 ---
 
@@ -261,6 +271,7 @@ Safety: personal tokens (hashed, read-only or read-write, 30-day expiry, revocab
 | GitHub | Repo renamed, moved, disconnected | Match by GitHub numeric repo ID; disconnected repo keeps links read-only |
 | GitHub | One commit mentions two requests | Linked to both |
 | GitHub | PR closed without merge | Request stays in review; link marked "closed" |
+| GitHub | Events arrive late or out of order | A pull request keeps its newest state (by GitHub's `updated_at`; a merge is final); one repository's events are processed one at a time |
 | Requests | Needs two repos, one merged | Per-repo status; stays In review until all needed repos merged |
 | Requests | Client reopens finished work | Back to In progress with comment; reopen count tracked |
 | Requests | Two people edit the same card | Version field; second save gets "changed by someone else" |
@@ -312,7 +323,10 @@ Later phases:
 - `StoredFile` *(Phase 4)* — screenshot bytes for the database storage driver.
 - `AiCacheEntry` *(Phase 4)* — key (SHA-256 of prompt version, provider, model and input), drafts; expires after 30 days.
 - `RealtimeEvent` *(Phase 4)* — outbox for live events raised by the worker; the API relays them to Socket.io through a change stream; expires after an hour.
-- `Request` gained `doneWhen[]`, `suggestedPriority?` and `feedbackId?` in Phase 4, and `repoIds[]` (needed) and `reposNotNeeded[]` in Phase 5 (per-repository progress is computed from its code links).
+- `Request` gained `doneWhen[]`, `suggestedPriority?` and `feedbackId?` in Phase 4, and `repoIds[]` (needed) and `reposNotNeeded[]` in Phase 5 (per-repository progress is computed from its code links). Phase 6 added `embedding` (384 numbers, never sent to the browser), `embeddingModel` and `embeddingHash`.
+- `Commit` gained `embedding` and `embeddingModel` in Phase 6; `CodeLink` gained `score` and the `suggestion` source.
+- `AiAnswer` *(Phase 6)* — projectId, workspaceId, userId, role, kind (question/priorities/progress), question, status (queued/thinking/ready/failed), answer, sources[] (key, title), source (ai/search/template), provider?, model?, error?, readyAt?; deleted after 30 days.
+- `ReplyCache` *(Phase 6)* — key (SHA-256 of prompt version, provider, model and prompt), reply (only replies that passed validation), provider, model; deleted after 7 days.
 - `WebhookDelivery` — deliveryId (unique), event, action?, installationId?, githubRepoId?, payload (cleared once processed), status (queued/processed/ignored/failed), error?, receivedAt (expires after 90 days), processedAt?.
 - `McpToken` — userId, name, hash, scope, expiresAt, revokedAt?.
 - `Notification` — userId, type, payload, readAt?.

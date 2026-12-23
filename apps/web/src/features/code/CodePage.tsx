@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Unplug,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -28,12 +29,15 @@ import { errorMessage } from '@/lib/errors';
 import { safeExternalUrl } from './code-text';
 import { ConnectRepoDialog } from './ConnectRepoDialog';
 import { EditRepoDialog } from './EditRepoDialog';
+import { matchText } from './code-text';
 import {
+  useDecideSuggestion,
   useDisconnectRepo,
   useGithubSetup,
   useRecentCommits,
   useRepositories,
   useStartInstall,
+  useSuggestions,
   useSyncRepo,
 } from './queries';
 
@@ -158,6 +162,84 @@ function RepositoryCard({
         </div>
       ) : null}
     </li>
+  );
+}
+
+function Suggestions({ projectId }: { projectId: string }) {
+  const suggestions = useSuggestions(projectId);
+  const decide = useDecideSuggestion(projectId);
+  if (!suggestions.data?.length) return null;
+  return (
+    <section aria-labelledby="suggestions" className="grid gap-3">
+      <div className="grid gap-1">
+        <h2 id="suggestions" className="flex items-center gap-2 text-lg font-semibold">
+          <Sparkles className="size-5 text-primary" aria-hidden="true" /> Suggested links
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Commits that mention no request but read like one. Confirm the right ones; nothing links
+          on its own.
+        </p>
+      </div>
+      <ul className="divide-y rounded-xl border bg-card">
+        {suggestions.data.map(({ link, request, canDecide }) => (
+          <li key={link.id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:p-4">
+            <div className="grid min-w-0 flex-1 gap-1">
+              <p className="truncate text-sm font-medium" title={link.title}>
+                {link.title || link.shortRef}
+              </p>
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <code className="font-mono">{link.shortRef}</code>
+                <span>{link.repository.label}</span>
+                <span aria-hidden="true">→</span>
+                <Link
+                  to={`/app/projects/${projectId}/board?request=${encodeURIComponent(request.key)}`}
+                  className="font-medium text-foreground hover:underline"
+                >
+                  {request.key} {request.title}
+                </Link>
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary">{matchText(link.score)}</Badge>
+              {canDecide ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={decide.isPending}
+                    onClick={() =>
+                      decide.mutate(
+                        { requestKey: request.key, linkId: link.id, accept: true },
+                        {
+                          onSuccess: () =>
+                            toast.success(`${link.shortRef} linked to ${request.key}.`),
+                          onError: (error) => toast.error(errorMessage(error)),
+                        },
+                      )
+                    }
+                  >
+                    Confirm
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={decide.isPending}
+                    onClick={() =>
+                      decide.mutate(
+                        { requestKey: request.key, linkId: link.id, accept: false },
+                        { onError: (error) => toast.error(errorMessage(error)) },
+                      )
+                    }
+                  >
+                    Not this
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -405,6 +487,8 @@ export function CodePage() {
           </details>
         ) : null}
       </section>
+
+      <Suggestions projectId={project.id} />
 
       <RecentCommits projectId={project.id} />
 

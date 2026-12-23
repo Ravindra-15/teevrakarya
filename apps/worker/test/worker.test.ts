@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { createFileMailer, type EmailMessage, type Mailer } from '../src/email/mailer';
 import { escapeHtml, renderEmail } from '../src/email/templates';
 import { parseWorkerEnv } from '../src/env';
-import { gatewayFromEnv } from '../src/code';
+import { embedderFromEnv, gatewayFromEnv } from '../src/code';
+import { createTransformersEmbedder } from '../src/embedder';
 import { registerJobs } from '../src/jobs';
 import { createTesseractReader } from '../src/ocr';
 
@@ -17,6 +18,12 @@ const noCode = {
   processDelivery: () => Promise.resolve(),
   importRepository: () => Promise.resolve(),
   catchUpRepository: () => Promise.resolve(),
+};
+const noAssistant = {
+  embedRequest: () => Promise.resolve(),
+  backfill: () => Promise.resolve(0),
+  matchCommits: () => Promise.resolve(0),
+  answer: () => Promise.resolve(),
 };
 
 describe('email templates', () => {
@@ -93,6 +100,7 @@ describe('email job', () => {
       logger: silent,
       processFeedback: () => Promise.resolve(),
       code: noCode,
+      assistant: noAssistant,
     });
     await queue.start();
 
@@ -190,6 +198,7 @@ describe('feedback job', () => {
       logger: silent,
       processFeedback: (feedbackId, meta) => Promise.resolve(void calls.push({ feedbackId, meta })),
       code: noCode,
+      assistant: noAssistant,
     });
     await queue.start();
     await queue.enqueue('feedback.process', { feedbackId: '64b7f0c2a1b2c3d4e5f60718' });
@@ -240,6 +249,7 @@ describe('GitHub jobs', () => {
         importRepository: (id) => Promise.resolve(void calls.push(`import ${id}`)),
         catchUpRepository: (id) => Promise.resolve(void calls.push(`catch-up ${id}`)),
       },
+      assistant: noAssistant,
     });
     await queue.start();
     const repositoryId = '64b7f0c2a1b2c3d4e5f60718';
@@ -259,4 +269,70 @@ describe('GitHub jobs', () => {
     expect(gatewayFromEnv(parseWorkerEnv(base))).toBeNull();
     expect(() => parseWorkerEnv({ ...base, GITHUB_APP_ID: '1' })).toThrow(/GitHub needs all/);
   });
+});
+
+describe('assistant jobs', () => {
+  it('routes embeddings, backfills, matching and answers to the assistant', async () => {
+    const calls: string[] = [];
+    const queue = new MemoryQueue();
+    registerJobs(queue, {
+      mailer: { name: 'fake', send: () => Promise.resolve() },
+      logger: silent,
+      processFeedback: () => Promise.resolve(),
+      code: noCode,
+      assistant: {
+        embedRequest: (id) => Promise.resolve(void calls.push(`embed ${id}`)),
+        backfill: () => Promise.resolve(void calls.push('backfill')).then(() => 0),
+        matchCommits: (id, shas) =>
+          Promise.resolve(void calls.push(`match ${id} ${shas.length}`)).then(() => 0),
+        answer: (id) => Promise.resolve(void calls.push(`answer ${id}`)),
+      },
+    });
+    await queue.start();
+    const id = '64b7f0c2a1b2c3d4e5f60718';
+    await queue.enqueue('ai.embed_request', { requestId: id });
+    await queue.enqueue('ai.backfill', {});
+    await queue.enqueue('ai.match_commits', { repositoryId: id, shas: ['a'.repeat(40)] });
+    await queue.enqueue('ai.answer', { answerId: id });
+    await queue.drain();
+    expect(calls).toEqual([`embed ${id}`, 'backfill', `match ${id} 1`, `answer ${id}`]);
+  });
+
+  it('picks the embedder from EMBEDDINGS', () => {
+    const options = { cacheDir: '.data/models', logger: silent };
+    expect(embedderFromEnv('off', options)).toBeNull();
+    expect(embedderFromEnv('hashing', options)?.model).toMatch(/^hashing-/);
+    expect(embedderFromEnv('local', options)?.model).toBe('Xenova/all-MiniLM-L6-v2@q8');
+  });
+
+  // Downloads the ~23 MB model on first run, so it runs only when asked: TK_MODEL_TESTS=1.
+  it.skipIf(!process.env.TK_MODEL_TESTS)(
+    'the local model puts related work close together',
+    async () => {
+      const embedder = createTransformersEmbedder({
+        cacheDir: path.join(import.meta.dirname, '..', '..', '..', '.data', 'models'),
+        logger: silent,
+      });
+      try {
+        const [coupon, couponCommit, chat, cart, cartAgain] = await embedder.embed([
+          'Coupon total is wrong at checkout',
+          'Correct the coupon discount calculation in the cart',
+          'Add a WhatsApp chat button',
+          'Cart empties after refresh',
+          'Items disappear from the cart when the page is reloaded',
+        ]);
+        const dot = (a: number[] = [], b: number[] = []) =>
+          a.reduce((sum, value, i) => sum + value * (b[i] ?? 0), 0);
+        expect(coupon).toHaveLength(384);
+        expect(dot(coupon, couponCommit)).toBeGreaterThan(embedder.suggestThreshold);
+        expect(dot(coupon, chat)).toBeLessThan(embedder.suggestThreshold);
+        // The same request in other words is a likely duplicate; different work is not.
+        expect(dot(cart, cartAgain)).toBeGreaterThan(embedder.duplicateThreshold);
+        expect(dot(coupon, cart)).toBeLessThan(embedder.duplicateThreshold);
+      } finally {
+        await embedder.close();
+      }
+    },
+    120_000,
+  );
 });

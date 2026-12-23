@@ -17,7 +17,9 @@
     "./intake": "./src/intake/index.ts",
     "./github-env": "./src/config/github-env.ts",
     "./github": "./src/github/index.ts",
-    "./notifications": "./src/services/notifications.ts"
+    "./notifications": "./src/services/notifications.ts",
+    "./assistant-env": "./src/config/assistant-env.ts",
+    "./assistant": "./src/assistant/index.ts"
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/index.ts",

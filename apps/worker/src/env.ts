@@ -1,3 +1,4 @@
+import { workerEmbeddingsEnvShape } from '@teevrakarya/api/assistant-env';
 import { checkGithubEnv, githubEnvShape } from '@teevrakarya/api/github-env';
 import { aiEnvShape, checkIntakeEnv, storageEnvShape } from '@teevrakarya/api/intake-env';
 import { z } from 'zod';
@@ -36,6 +37,7 @@ const workerEnvSchema = z
     ...storageEnvShape,
     ...aiEnvShape,
     ...githubEnvShape,
+    ...workerEmbeddingsEnvShape,
   })
   .superRefine((env, ctx) => {
     checkIntakeEnv(env, ctx);

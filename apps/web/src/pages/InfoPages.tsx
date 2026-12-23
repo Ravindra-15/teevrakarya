@@ -87,6 +87,12 @@ export function PrivacyPage() {
               to an AI service and are shown only to the project manager, who can delete them.
             </li>
             <li>
+              The project assistant answers questions and writes daily reports from what you can see
+              in the project. If an AI service is turned on, only that data and your question are
+              sent to it. Your questions and answers are kept for 30 days, only you see them, and
+              you can clear them at any time.
+            </li>
+            <li>
               Voice notes are turned into text by your browser (in Chrome, by Google’s speech
               service). We receive only the text.
             </li>

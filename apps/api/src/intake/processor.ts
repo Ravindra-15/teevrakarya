@@ -7,10 +7,14 @@ import {
   redactFinancialDetails,
   shortenText,
   type AiAdapter,
+  type DraftFields,
   type FeedbackStatus,
   type ProjectRole,
 } from '@teevrakarya/shared';
+import type { Types } from 'mongoose';
 import type { Logger } from 'pino';
+import { requestEmbeddingText, type Embedder } from '../assistant/embedder';
+import type { VectorSearch } from '../assistant/vector-search';
 import {
   Feedback,
   Upload,
@@ -42,6 +46,14 @@ export interface IntakeProcessorDeps {
   ai: AiAdapter | null;
   realtime: Realtime;
   logger: Logger;
+  /** Also finds duplicates by meaning (embeddings); left out or null when embeddings are off. */
+  similarity?: { embedder: Embedder; vectors: VectorSearch } | null;
+}
+
+interface DuplicateRef {
+  requestId: Types.ObjectId;
+  key: string;
+  title: string;
 }
 
 export interface ProcessMeta {
@@ -166,6 +178,59 @@ export function createIntakeProcessor(deps: IntakeProcessorDeps) {
     });
   }
 
+  /**
+   * Likely duplicates, only among requests the author can see: a title with the same words, or
+   * (with embeddings on) a request that means the same. Only a hint: the author decides.
+   */
+  async function findDuplicates(
+    drafts: DraftFields[],
+    feedback: FeedbackDoc,
+    access: ProjectAccess,
+  ): Promise<Array<DuplicateRef | null>> {
+    const visible = {
+      projectId: feedback.projectId,
+      archivedAt: null,
+      ...(isTeamRole(access.role) ? {} : { internal: false }),
+    };
+    const existing = await WorkRequest.find(visible)
+      .select('key title')
+      .sort({ number: -1 })
+      .limit(500);
+    const found = drafts.map((draft): DuplicateRef | null => {
+      const match = findLikelyDuplicate(draft.title, existing);
+      return match ? { requestId: match._id, key: match.key, title: match.title } : null;
+    });
+
+    const similarity = deps.similarity;
+    const unmatched = drafts.flatMap((draft, index) => (found[index] ? [] : [{ draft, index }]));
+    if (!similarity || unmatched.length === 0) return found;
+    try {
+      const { embedder, vectors } = similarity;
+      const embedded = await embedder.embed(
+        unmatched.map(({ draft }) => requestEmbeddingText(draft)),
+      );
+      for (const [position, { index }] of unmatched.entries()) {
+        const vector = embedded[position];
+        if (!vector) continue;
+        const [best] = await vectors.nearestRequests({
+          projectId: feedback.projectId,
+          vector,
+          model: embedder.model,
+          limit: 1,
+          includeInternal: isTeamRole(access.role),
+        });
+        if (!best || best.score < embedder.duplicateThreshold) continue;
+        const request = await WorkRequest.findOne({ ...visible, _id: best.id }).select('key title');
+        if (request)
+          found[index] = { requestId: request._id, key: request.key, title: request.title };
+      }
+    } catch (error) {
+      // Matching by meaning is a bonus: the word matches above still stand.
+      logger.warn({ err: error, feedbackId: feedback.id }, 'Could not compare drafts by meaning');
+    }
+    return found;
+  }
+
   return async function processFeedback(feedbackId: string, meta: ProcessMeta): Promise<void> {
     const feedback = await Feedback.findById(feedbackId);
     if (!feedback || !['queued', 'processing'].includes(feedback.status)) return;
@@ -209,27 +274,14 @@ export function createIntakeProcessor(deps: IntakeProcessorDeps) {
         { ai: deps.ai, isLastAttempt, logger },
       );
 
-      // Possible duplicates, only among requests the author can see.
-      const existing = await WorkRequest.find({
-        projectId: feedback.projectId,
-        archivedAt: null,
-        ...(isTeamRole(access.role) ? {} : { internal: false }),
-      })
-        .select('key title')
-        .sort({ number: -1 })
-        .limit(500);
-      const drafts = result.drafts.map((draft) => {
-        const duplicate = findLikelyDuplicate(draft.title, existing);
-        return {
-          ...draft,
-          status: 'pending' as const,
-          requestId: null,
-          requestKey: null,
-          duplicateOf: duplicate
-            ? { requestId: duplicate._id, key: duplicate.key, title: duplicate.title }
-            : null,
-        };
-      });
+      const duplicates = await findDuplicates(result.drafts, feedback, access);
+      const drafts = result.drafts.map((draft, index) => ({
+        ...draft,
+        status: 'pending' as const,
+        requestId: null,
+        requestKey: null,
+        duplicateOf: duplicates[index] ?? null,
+      }));
 
       const updated = await Feedback.findOneAndUpdate(
         { _id: feedback._id, status: 'processing' },

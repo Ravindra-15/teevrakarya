@@ -19,6 +19,10 @@ export interface FeedbackEvent extends ProjectEvent {
   feedbackId: string;
 }
 
+export interface AnswerEvent extends ProjectEvent {
+  answerId: string;
+}
+
 export interface PresenceEvent extends ProjectEvent {
   people: PersonRef[];
 }
@@ -45,6 +49,8 @@ export interface ServerToClientEvents {
   /** Your role changed: join the project room again to get the right events. */
   'access.changed': (event: ProjectEvent) => void;
   'notification.created': (event: NotificationEvent) => void;
+  /** Your question or report is ready (sent to you only). */
+  'assistant.answered': (event: AnswerEvent) => void;
   presence: (event: PresenceEvent) => void;
 }
 

@@ -9,7 +9,13 @@ import { loadDotEnv } from '@teevrakarya/api/load-dotenv';
 import { createLogger } from '@teevrakarya/api/logger';
 import { createQueue } from '@teevrakarya/api/queue';
 import { scheduleCatchUps } from '@teevrakarya/api/github';
-import { createWorkerCodeProcessor, gatewayFromEnv } from './code';
+import {
+  createWorkerAssistant,
+  createWorkerCodeProcessor,
+  embedderFromEnv,
+  gatewayFromEnv,
+  intakeSimilarity,
+} from './code';
 import { createMailer } from './email/mailer';
 import { loadWorkerEnv } from './env';
 import { registerJobs } from './jobs';
@@ -33,12 +39,14 @@ const mailer = createMailer(env, logger);
 const reader = env.OCR_ENABLED ? createTesseractReader(logger) : null;
 // A separate process: live updates go through the MongoDB outbox to the API.
 const realtime = createOutboxRealtime(logger);
+const embedder = embedderFromEnv(env.EMBEDDINGS, { cacheDir: env.MODELS_DIR, logger });
 const processFeedback = createIntakeProcessor({
   store: createFileStore(env),
   reader,
   ai: createAiAdapter(env),
   realtime,
   logger,
+  similarity: intakeSimilarity(embedder, env.VECTOR_SEARCH),
 });
 const gateway = gatewayFromEnv(env);
 const code = createWorkerCodeProcessor({
@@ -48,16 +56,27 @@ const code = createWorkerCodeProcessor({
   logger,
   webUrl: env.WEB_URL,
   githubWebUrl: env.GITHUB_WEB_URL,
+  matchCommits: embedder !== null,
 });
-registerJobs(queue, { mailer, logger, processFeedback, code });
+const assistant = createWorkerAssistant({
+  embedder,
+  vectorSearch: env.VECTOR_SEARCH,
+  ai: createAiAdapter(env),
+  realtime,
+  logger,
+  ...(env.AI_SUGGEST_THRESHOLD !== undefined ? { suggestThreshold: env.AI_SUGGEST_THRESHOLD } : {}),
+});
+registerJobs(queue, { mailer, logger, processFeedback, code, assistant });
 await queue.start();
+// Requests created before embeddings were on (or under another model) get theirs now.
+if (embedder) await queue.enqueue('ai.backfill', {});
 // GitHub does not resend events missed while we were down: catch up every repository.
 if (gateway) {
   const count = await scheduleCatchUps(queue, logger);
   if (count) logger.info(`Catching up ${count} GitHub repositories`);
 }
 logger.info(
-  `Worker ready (queue: ${queue.driver}, email: ${mailer.name}, AI: ${env.AI_PROVIDER}, OCR: ${env.OCR_ENABLED ? 'on' : 'off'}, files: ${env.FILE_STORAGE}, GitHub: ${gateway ? 'on' : 'off'})`,
+  `Worker ready (queue: ${queue.driver}, email: ${mailer.name}, AI: ${env.AI_PROVIDER}, OCR: ${env.OCR_ENABLED ? 'on' : 'off'}, files: ${env.FILE_STORAGE}, GitHub: ${gateway ? 'on' : 'off'}, embeddings: ${env.EMBEDDINGS})`,
 );
 
 let stopping = false;
@@ -67,6 +86,7 @@ async function shutdown(signal: string) {
   logger.info(`${signal} received, finishing current jobs`);
   await queue.close();
   await reader?.close();
+  await embedder?.close?.();
   await disconnectDb();
   process.exit(0);
 }

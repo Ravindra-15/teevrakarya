@@ -124,6 +124,12 @@ export function describeEvent(event: HistoryEventDto): string {
       return `saw ${codeRef(after)} for ${label} closed without merging`;
     case 'code.pr_reopened':
       return `saw ${codeRef(after)} for ${label} reopened`;
+    case 'code.suggested':
+      return `suggested ${codeRef(after)} for ${label}${typeof after.score === 'number' ? ` (${after.score}% match)` : ''}`;
+    case 'code.suggestion_confirmed':
+      return `confirmed the suggested ${codeRef(after)} for ${label}`;
+    case 'code.suggestion_rejected':
+      return `rejected the suggested ${codeRef(after)} for ${label}`;
     case 'code.repo_needed':
       return `said ${label} needs ${typeof after.repository === 'string' ? after.repository : 'a repository'}`;
     case 'code.repo_not_needed':

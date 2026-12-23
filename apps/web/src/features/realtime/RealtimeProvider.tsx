@@ -1,4 +1,5 @@
 import type {
+  AnswerEvent,
   FeedbackEvent,
   NotificationEvent,
   ProjectEvent,
@@ -8,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/use-auth';
+import { assistantKeys } from '@/features/assistant/queries';
 import { codeKeys } from '@/features/code/queries';
 import { feedbackKeys } from '@/features/feedback/queries';
 import { notificationKeys } from '@/features/notifications/queries';
@@ -57,7 +59,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         invalidate(codeKeys.repos(projectId));
         invalidate(codeKeys.commits(projectId));
         invalidate(codeKeys.available(projectId));
+        invalidate(codeKeys.suggestions(projectId));
       };
+      const onAnswer = ({ projectId }: AnswerEvent) => invalidate(assistantKeys.answers(projectId));
       const onFeedback = ({ projectId, feedbackId }: FeedbackEvent) => {
         invalidate(feedbackKeys.list(projectId));
         invalidate(feedbackKeys.detail(projectId, feedbackId));
@@ -90,6 +94,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socket.on('meeting.changed', onMeeting);
       socket.on('feedback.changed', onFeedback);
       socket.on('repos.changed', onRepos);
+      socket.on('assistant.answered', onAnswer);
       socket.on('members.changed', onMembers);
       socket.on('project.changed', onProject);
       socket.on('access.revoked', onAccess);
@@ -104,6 +109,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         socket.off('meeting.changed', onMeeting);
         socket.off('feedback.changed', onFeedback);
         socket.off('repos.changed', onRepos);
+        socket.off('assistant.answered', onAnswer);
         socket.off('members.changed', onMembers);
         socket.off('project.changed', onProject);
         socket.off('access.revoked', onAccess);

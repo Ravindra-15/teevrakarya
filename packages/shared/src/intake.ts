@@ -256,7 +256,7 @@ export function plainDrafts(input: { notes: string; screenshots: string[] }): Dr
 }
 
 // ---------------------------------------------------------------------------------------------
-// Duplicate check (word overlap now; embeddings arrive in Phase 6)
+// Duplicate check by shared title words (the worker also compares meaning with embeddings)
 // ---------------------------------------------------------------------------------------------
 
 const STOPWORDS = new Set(

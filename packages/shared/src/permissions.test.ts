@@ -135,6 +135,16 @@ const MATRIX: { row: string; permission: ProjectPermission; expected: Expect }[]
     permission: 'feedback.moderate',
     expected: [true, false, false, false, false],
   },
+  {
+    row: 'Ask the project assistant (answers use what each person may see)',
+    permission: 'assistant.ask',
+    expected: [true, true, true, true, true],
+  },
+  {
+    row: 'One-click daily reports, shaped by role',
+    permission: 'report.daily',
+    expected: [true, true, true, true, true],
+  },
 ];
 
 describe('project permission matrix', () => {
@@ -163,6 +173,8 @@ describe('project permission matrix', () => {
       'request.submit',
       'feedback.submit',
       'progress.viewSummary',
+      'assistant.ask',
+      'report.daily',
       'members.view',
     ]);
   });

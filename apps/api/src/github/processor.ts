@@ -51,6 +51,8 @@ interface Run {
   via: AuditVia;
   touched: Map<string, RequestDoc>;
   newLinks: number;
+  /** Commits that mention no request, for AI matching after the run. */
+  unlinked: string[];
 }
 
 interface LinkData {
@@ -72,6 +74,13 @@ function validDate(value: string | null | undefined): Date {
   return Number.isNaN(date.getTime()) ? new Date() : date;
 }
 
+/** Pull request states that a newer event may replace at the same `updated_at` second. */
+const REPLACEABLE_AT_SAME_TIME: Record<PullInfo['state'], PullInfo['state'][]> = {
+  open: ['open'],
+  closed: ['open', 'closed'],
+  merged: ['open', 'closed', 'merged'],
+};
+
 const TRANSITIONS: Partial<Record<CodeLinkState, string>> = {
   merged: 'code.pr_merged',
   closed: 'code.pr_closed',
@@ -91,12 +100,34 @@ export function createCodeProcessor(deps: {
   notifications: NotificationService;
   /** github.com (or GitHub Enterprise): links to commits and pull requests are built from it. */
   webUrl: string;
+  /** When given, commits that mention no request are queued for AI matching (Phase 6). */
+  queue?: JobQueue;
 }) {
   const { gateway, realtime, logger } = deps;
   const web = deps.webUrl.replace(/\/$/, '');
   const automation = createCodeAutomation(deps);
   const commitUrl = (repo: RepositoryDoc, sha: string) => `${web}/${repo.fullName}/commit/${sha}`;
   const pullUrl = (repo: RepositoryDoc, number: number) => `${web}/${repo.fullName}/pull/${number}`;
+
+  /**
+   * One repository's work runs one piece at a time in this process. Jobs run in parallel, and two
+   * deliveries for the same pull request must not interleave their writes.
+   */
+  const lines = new Map<string, Promise<void>>();
+  async function inLine(repositoryId: string, work: () => Promise<void>): Promise<void> {
+    const current = (lines.get(repositoryId) ?? Promise.resolve()).then(work);
+    const settled = current.catch(() => undefined);
+    lines.set(repositoryId, settled);
+    try {
+      await current;
+    } finally {
+      if (lines.get(repositoryId) === settled) lines.delete(repositoryId);
+    }
+  }
+
+  /** The repository as it is now (it may have changed or been disconnected while waiting). */
+  const freshRepo = (repo: RepositoryDoc) =>
+    Repository.findOne({ _id: repo._id, disconnectedAt: null });
 
   function publishRepos(projectId: string) {
     realtime.toProject(projectId, 'team', 'repos.changed', { projectId });
@@ -112,11 +143,19 @@ export function createCodeProcessor(deps: {
       via: mode === 'live' ? 'webhook' : 'system',
       touched: new Map(),
       newLinks: 0,
+      unlinked: [],
     };
   }
 
   function finishRun(run: Run) {
     for (const request of run.touched.values()) automation.publishRequest(request);
+    // History imported on connect is not matched: only new work gets suggestions.
+    if (deps.queue && run.mode !== 'import' && run.unlinked.length) {
+      const shas = [...new Set(run.unlinked)].slice(0, 100);
+      deps.queue
+        .enqueue('ai.match_commits', { repositoryId: run.repo.id, shas })
+        .catch((error: unknown) => logger.warn({ err: error }, 'Could not queue commit matching'));
+    }
   }
 
   async function auditLink(run: Run, request: RequestDoc, link: CodeLinkDoc, action: string) {
@@ -189,6 +228,7 @@ export function createCodeProcessor(deps: {
   async function ingestCommits(run: Run, commits: CommitInfo[], branch: string | null) {
     for (const commit of commits) {
       const numbers = findRequestNumbers(commit.message, run.project.keyPrefix);
+      if (numbers.length === 0 && branch) run.unlinked.push(commit.sha);
       const committedAt = validDate(commit.committedAt);
       await Commit.updateOne(
         { repositoryId: run.repo._id, sha: commit.sha },
@@ -238,29 +278,48 @@ export function createCodeProcessor(deps: {
     );
     const ref = String(pull.number);
     const occurredAt = validDate(pull.mergedAt ?? pull.closedAt ?? pull.updatedAt);
-    await PullRequest.updateOne(
-      { repositoryId: run.repo._id, number: pull.number },
-      {
-        $setOnInsert: {
-          projectId: run.project._id,
+    const updatedAt = validDate(pull.updatedAt);
+    // GitHub may deliver events out of order and jobs run in parallel, so news older than what is
+    // stored is ignored. Within the same second the later state wins (open, closed, merged), and a
+    // merge is final. When the filter misses an existing pull request, the upsert hits the unique
+    // index: that duplicate-key error means "already newer".
+    try {
+      await PullRequest.updateOne(
+        {
+          repositoryId: run.repo._id,
           number: pull.number,
-          url: pullUrl(run.repo, pull.number),
+          ...(pull.state === 'merged' ? {} : { state: { $ne: 'merged' } }),
+          $or: [
+            { githubUpdatedAt: null },
+            { githubUpdatedAt: { $lt: updatedAt } },
+            { githubUpdatedAt: updatedAt, state: { $in: REPLACEABLE_AT_SAME_TIME[pull.state] } },
+          ],
         },
-        $set: {
-          title: pull.title.slice(0, 500),
-          state: pull.state,
-          draft: pull.draft,
-          baseBranch: pull.baseBranch,
-          headBranch: pull.headBranch,
-          authorLogin: pull.authorLogin,
-          requestNumbers: [...fromText, ...fromBranch],
-          mergedAt: pull.mergedAt ? validDate(pull.mergedAt) : null,
-          closedAt: pull.closedAt ? validDate(pull.closedAt) : null,
-          githubUpdatedAt: validDate(pull.updatedAt),
+        {
+          $setOnInsert: {
+            projectId: run.project._id,
+            number: pull.number,
+            url: pullUrl(run.repo, pull.number),
+          },
+          $set: {
+            title: pull.title.slice(0, 500),
+            state: pull.state,
+            draft: pull.draft,
+            baseBranch: pull.baseBranch,
+            headBranch: pull.headBranch,
+            authorLogin: pull.authorLogin,
+            requestNumbers: [...fromText, ...fromBranch],
+            mergedAt: pull.mergedAt ? validDate(pull.mergedAt) : null,
+            closedAt: pull.closedAt ? validDate(pull.closedAt) : null,
+            githubUpdatedAt: updatedAt,
+          },
         },
-      },
-      { upsert: true },
-    );
+        { upsert: true },
+      );
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return;
+      throw error;
+    }
     const data = (source: CodeLinkSource): LinkData => ({
       kind: 'pull_request',
       ref,
@@ -411,38 +470,42 @@ export function createCodeProcessor(deps: {
         const data = pushPayloadSchema.parse(payload);
         if (data.deleted || !data.ref.startsWith('refs/heads/')) return;
         const branch = data.ref.slice('refs/heads/'.length);
-        for (const repo of await activeRepos(data.repository.id, data.installation?.id)) {
-          await syncRepoMeta(repo, data.repository);
-          const run = await startRun(repo, 'live');
-          if (!run) continue;
-          if (data.forced) await handleForcePush(run, branch, data.before, data.after);
-          await ingestCommits(
-            run,
-            data.commits.map((commit) => ({
-              sha: commit.id,
-              message: commit.message,
-              authorName: commit.author?.name ?? null,
-              authorLogin: commit.author?.username ?? null,
-              committedAt: commit.timestamp,
-              files: [
-                ...(commit.added ?? []),
-                ...(commit.modified ?? []),
-                ...(commit.removed ?? []),
-              ].slice(0, 100),
-            })),
-            branch,
-          );
-          await Repository.updateOne(
-            { _id: repo._id },
-            {
-              $set: {
-                lastEventAt: new Date(),
-                ...(branch === repo.doneBranch ? { lastSeenCommitSha: data.after } : {}),
+        for (const found of await activeRepos(data.repository.id, data.installation?.id)) {
+          await inLine(found.id, async () => {
+            const repo = await freshRepo(found);
+            if (!repo) return;
+            await syncRepoMeta(repo, data.repository);
+            const run = await startRun(repo, 'live');
+            if (!run) return;
+            if (data.forced) await handleForcePush(run, branch, data.before, data.after);
+            await ingestCommits(
+              run,
+              data.commits.map((commit) => ({
+                sha: commit.id,
+                message: commit.message,
+                authorName: commit.author?.name ?? null,
+                authorLogin: commit.author?.username ?? null,
+                committedAt: commit.timestamp,
+                files: [
+                  ...(commit.added ?? []),
+                  ...(commit.modified ?? []),
+                  ...(commit.removed ?? []),
+                ].slice(0, 100),
+              })),
+              branch,
+            );
+            await Repository.updateOne(
+              { _id: repo._id },
+              {
+                $set: {
+                  lastEventAt: new Date(),
+                  ...(branch === repo.doneBranch ? { lastSeenCommitSha: data.after } : {}),
+                },
               },
-            },
-          );
-          finishRun(run);
-          publishRepos(repo.projectId.toString());
+            );
+            finishRun(run);
+            publishRepos(repo.projectId.toString());
+          });
         }
         return;
       }
@@ -462,13 +525,17 @@ export function createCodeProcessor(deps: {
           closedAt: raw.closed_at ?? null,
           updatedAt: raw.updated_at,
         };
-        for (const repo of await activeRepos(data.repository.id, data.installation?.id)) {
-          await syncRepoMeta(repo, data.repository);
-          const run = await startRun(repo, 'live');
-          if (!run) continue;
-          await ingestPull(run, pull);
-          await Repository.updateOne({ _id: repo._id }, { $set: { lastEventAt: new Date() } });
-          finishRun(run);
+        for (const found of await activeRepos(data.repository.id, data.installation?.id)) {
+          await inLine(found.id, async () => {
+            const repo = await freshRepo(found);
+            if (!repo) return;
+            await syncRepoMeta(repo, data.repository);
+            const run = await startRun(repo, 'live');
+            if (!run) return;
+            await ingestPull(run, pull);
+            await Repository.updateOne({ _id: repo._id }, { $set: { lastEventAt: new Date() } });
+            finishRun(run);
+          });
         }
         return;
       }
@@ -553,105 +620,109 @@ export function createCodeProcessor(deps: {
     },
 
     /** The github.import job: recent history on first connect. Links only; cards stay put. */
-    async importRepository(repositoryId: string, meta: JobAttempt): Promise<void> {
-      const repo = await Repository.findById(repositoryId);
-      if (!repo || repo.disconnectedAt) return;
-      if (!gateway) {
-        await Repository.updateOne({ _id: repo._id }, { $set: { importStatus: 'failed' } });
-        return;
-      }
-      const run = await startRun(repo, 'import');
-      if (!run) return;
-      await Repository.updateOne({ _id: repo._id }, { $set: { importStatus: 'running' } });
-      publishRepos(repo.projectId.toString());
-      try {
-        const commits = await gateway.listCommits(
-          repo.installationId,
-          repo.fullName,
-          repo.doneBranch,
-          {
-            limit: 100,
-          },
-        );
-        await ingestCommits(run, [...commits].reverse(), repo.doneBranch);
-        const pulls = await gateway.listPulls(repo.installationId, repo.fullName, { limit: 50 });
-        for (const pull of [...pulls].reverse()) await ingestPull(run, pull);
-        await Repository.updateOne(
-          { _id: repo._id },
-          {
-            $set: {
-              importStatus: 'done',
-              importedAt: new Date(),
-              lastSeenCommitSha: commits[0]?.sha ?? repo.lastSeenCommitSha,
-              lastEventAt: new Date(),
-              importSummary: {
-                commits: commits.length,
-                pullRequests: pulls.length,
-                linked: run.newLinks,
+    importRepository(repositoryId: string, meta: JobAttempt): Promise<void> {
+      return inLine(repositoryId, async () => {
+        const repo = await Repository.findById(repositoryId);
+        if (!repo || repo.disconnectedAt) return;
+        if (!gateway) {
+          await Repository.updateOne({ _id: repo._id }, { $set: { importStatus: 'failed' } });
+          return;
+        }
+        const run = await startRun(repo, 'import');
+        if (!run) return;
+        await Repository.updateOne({ _id: repo._id }, { $set: { importStatus: 'running' } });
+        publishRepos(repo.projectId.toString());
+        try {
+          const commits = await gateway.listCommits(
+            repo.installationId,
+            repo.fullName,
+            repo.doneBranch,
+            {
+              limit: 100,
+            },
+          );
+          await ingestCommits(run, [...commits].reverse(), repo.doneBranch);
+          const pulls = await gateway.listPulls(repo.installationId, repo.fullName, { limit: 50 });
+          for (const pull of [...pulls].reverse()) await ingestPull(run, pull);
+          await Repository.updateOne(
+            { _id: repo._id },
+            {
+              $set: {
+                importStatus: 'done',
+                importedAt: new Date(),
+                lastSeenCommitSha: commits[0]?.sha ?? repo.lastSeenCommitSha,
+                lastEventAt: new Date(),
+                importSummary: {
+                  commits: commits.length,
+                  pullRequests: pulls.length,
+                  linked: run.newLinks,
+                },
               },
             },
-          },
-        );
-        await recordAudit({
-          actorId: null,
-          action: 'repo.imported',
-          targetType: 'repository',
-          targetId: repo._id,
-          targetLabel: repo.label,
-          projectId: repo.projectId,
-          workspaceId: repo.workspaceId,
-          teamOnly: true,
-          after: { commits: commits.length, pullRequests: pulls.length, linked: run.newLinks },
-          meta: { ip: null, userAgent: null, via: 'system' },
-        });
-      } catch (error) {
-        if (meta.attempt < meta.maxAttempts) throw error;
-        logger.error({ err: error, repositoryId }, 'Repository import failed');
-        await Repository.updateOne({ _id: repo._id }, { $set: { importStatus: 'failed' } });
-      } finally {
-        finishRun(run);
-        publishRepos(repo.projectId.toString());
-      }
+          );
+          await recordAudit({
+            actorId: null,
+            action: 'repo.imported',
+            targetType: 'repository',
+            targetId: repo._id,
+            targetLabel: repo.label,
+            projectId: repo.projectId,
+            workspaceId: repo.workspaceId,
+            teamOnly: true,
+            after: { commits: commits.length, pullRequests: pulls.length, linked: run.newLinks },
+            meta: { ip: null, userAgent: null, via: 'system' },
+          });
+        } catch (error) {
+          if (meta.attempt < meta.maxAttempts) throw error;
+          logger.error({ err: error, repositoryId }, 'Repository import failed');
+          await Repository.updateOne({ _id: repo._id }, { $set: { importStatus: 'failed' } });
+        } finally {
+          finishRun(run);
+          publishRepos(repo.projectId.toString());
+        }
+      });
     },
 
     /** The github.catch_up job: what happened while Teevrakarya was not listening. */
-    async catchUpRepository(repositoryId: string, meta: JobAttempt): Promise<void> {
-      const repo = await Repository.findById(repositoryId);
-      if (!repo || repo.disconnectedAt || !gateway) return;
-      const run = await startRun(repo, 'catch_up');
-      if (!run) return;
-      try {
-        const commits = await gateway.listCommits(
-          repo.installationId,
-          repo.fullName,
-          repo.doneBranch,
-          {
-            limit: 300,
-            stopAtSha: repo.lastSeenCommitSha,
-          },
-        );
-        await ingestCommits(run, [...commits].reverse(), repo.doneBranch);
-        const pulls = await gateway.listPulls(repo.installationId, repo.fullName, {
-          limit: 100,
-          updatedSince: repo.lastEventAt ?? repo.connectedAt,
-        });
-        for (const pull of [...pulls].reverse()) await ingestPull(run, pull);
-        await Repository.updateOne(
-          { _id: repo._id },
-          {
-            $set: {
-              lastEventAt: new Date(),
-              ...(commits[0] ? { lastSeenCommitSha: commits[0].sha } : {}),
+    catchUpRepository(repositoryId: string, meta: JobAttempt): Promise<void> {
+      return inLine(repositoryId, async () => {
+        const repo = await Repository.findById(repositoryId);
+        if (!repo || repo.disconnectedAt || !gateway) return;
+        const run = await startRun(repo, 'catch_up');
+        if (!run) return;
+        try {
+          const commits = await gateway.listCommits(
+            repo.installationId,
+            repo.fullName,
+            repo.doneBranch,
+            {
+              limit: 300,
+              stopAtSha: repo.lastSeenCommitSha,
             },
-          },
-        );
-      } catch (error) {
-        if (meta.attempt < meta.maxAttempts) throw error;
-        logger.error({ err: error, repositoryId }, 'Repository catch-up failed');
-      } finally {
-        finishRun(run);
-        publishRepos(repo.projectId.toString());
-      }
+          );
+          await ingestCommits(run, [...commits].reverse(), repo.doneBranch);
+          const pulls = await gateway.listPulls(repo.installationId, repo.fullName, {
+            limit: 100,
+            updatedSince: repo.lastEventAt ?? repo.connectedAt,
+          });
+          for (const pull of [...pulls].reverse()) await ingestPull(run, pull);
+          await Repository.updateOne(
+            { _id: repo._id },
+            {
+              $set: {
+                lastEventAt: new Date(),
+                ...(commits[0] ? { lastSeenCommitSha: commits[0].sha } : {}),
+              },
+            },
+          );
+        } catch (error) {
+          if (meta.attempt < meta.maxAttempts) throw error;
+          logger.error({ err: error, repositoryId }, 'Repository catch-up failed');
+        } finally {
+          finishRun(run);
+          publishRepos(repo.projectId.toString());
+        }
+      });
     },
   };
 }

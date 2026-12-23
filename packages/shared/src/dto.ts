@@ -387,6 +387,8 @@ export interface CodeLinkDto {
   occurredAt: string;
   linkedBy: PersonRef | null;
   canUnlink: boolean;
+  /** Suggestions only: how close the match is (0 to 1). */
+  score: number | null;
 }
 
 export interface RepoProgressDto {
@@ -403,7 +405,16 @@ export interface RequestCodeDto {
   counts: { commits: number; pullRequests: number };
   /** null for roles that see a summary only (clients). */
   links: CodeLinkDto[] | null;
+  /** Commits AI matching thinks belong here, waiting for a person (team only). */
+  suggestions: CodeLinkDto[] | null;
   /** Repositories a lead can add as needed. */
   repositories: { id: string; label: string }[];
   can: { link: boolean; setNeeds: boolean };
+}
+
+/** A pending suggestion on the Code tab: which commit, for which request. */
+export interface CodeSuggestionDto {
+  link: CodeLinkDto;
+  request: { key: string; title: string; status: RequestStatus };
+  canDecide: boolean;
 }

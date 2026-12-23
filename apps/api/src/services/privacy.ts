@@ -3,6 +3,7 @@ import { withTransaction } from '../db/connect';
 import { badRequest, conflict } from '../lib/errors';
 import { verifyPassword } from '../lib/password';
 import { EmailToken } from '../models/email-token.model';
+import { AiAnswer } from '../models/assistant.model';
 import { AuditEvent } from '../models/events.model';
 import { Feedback, Upload } from '../models/feedback.model';
 import { Invite } from '../models/invite.model';
@@ -27,6 +28,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
         activity,
         feedback,
         uploads,
+        answers,
       ] = await Promise.all([
         WorkspaceMembership.find({ userId: user._id }),
         ProjectMembership.find({ userId: user._id }),
@@ -37,6 +39,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
         Upload.find({ uploadedBy: user._id, deletedAt: null }).select(
           'feedbackId name bytes createdAt',
         ),
+        AiAnswer.find({ userId: user._id }).sort({ createdAt: -1 }).limit(500),
       ]);
       const workspaces = await Workspace.find({
         _id: {
@@ -52,6 +55,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
             ...projectMemberships.map((m) => m.projectId),
             ...invitesSent.map((i) => i.projectId),
             ...feedback.map((f) => f.projectId),
+            ...answers.map((a) => a.projectId),
           ],
         },
       });
@@ -106,6 +110,13 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
             status: d.status,
             request: d.requestKey,
           })),
+        })),
+        assistant: answers.map((answer) => ({
+          project: projectName.get(answer.projectId.toString()) ?? 'Unknown',
+          kind: answer.kind,
+          question: answer.question,
+          answer: answer.answer,
+          askedAt: answer.createdAt.toISOString(),
         })),
         activity: activity.map((event) => ({
           action: event.action,

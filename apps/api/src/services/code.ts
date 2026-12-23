@@ -4,6 +4,7 @@ import {
   canSetRepoNeeds,
   shortSha,
   type CodeLinkDto,
+  type CodeSuggestionDto,
   type CommitDto,
   type ManualCodeLinkInput,
   type RepoNeedInput,
@@ -19,6 +20,7 @@ import {
   Commit,
   PullRequest,
   Repository,
+  type CodeLinkDoc,
   type CommitDoc,
   type PullRequestDoc,
   type RepositoryDoc,
@@ -148,52 +150,14 @@ export function createCodeService(deps: {
     });
   }
 
-  async function view(
-    access: ProjectAccess,
-    user: UserDoc,
-    request: RequestDoc,
-  ): Promise<RequestCodeDto> {
-    const scope = repoScope(access);
-    const visible = (repositoryId: string) => !scope || scope.has(repositoryId);
-    const progress = (await automation.progressFor(request))
-      .filter((entry) => visible(entry.repository.id))
-      .map((entry) => ({
-        repositoryId: entry.repository.id,
-        label: entry.repository.label,
-        progress: entry.progress,
-        needed: entry.needed,
-        disconnected: Boolean(entry.repository.disconnectedAt),
-      }));
-    const links = (
-      await CodeLink.find({ requestId: request._id, state: { $nin: ['dismissed', 'suggested'] } })
-        .sort({ occurredAt: -1 })
-        .limit(200)
-    ).filter((link) => visible(link.repositoryId.toString()));
-    const counts = {
-      commits: links.filter((link) => link.kind === 'commit' && link.state === 'linked').length,
-      pullRequests: links.filter((link) => link.kind === 'pull_request').length,
-    };
-
-    // Clients: a summary only. No commit messages, titles, authors or links to the code.
-    if (!canSeeCode(access.role)) {
-      return {
-        progress,
-        counts,
-        links: null,
-        repositories: [],
-        can: { link: false, setNeeds: false },
-      };
-    }
-
-    const isAssignee = request.assigneeIds.some((id) => id.equals(user._id));
-    const mayLink = canLinkCode({ role: access.role, isAssignee }) && !request.archivedAt;
-    const [repos, active, people] = await Promise.all([
-      Repository.find({ _id: { $in: links.map((link) => link.repositoryId) } }),
-      Repository.find({ projectId: access.project._id, disconnectedAt: null }).sort({ label: 1 }),
+  /** Link DTOs with repository names and who linked them (team views only). */
+  async function linkMapper(links: CodeLinkDoc[], mayLink: boolean) {
+    const [repos, people] = await Promise.all([
+      Repository.find({ _id: { $in: [...new Set(links.map((link) => link.repositoryId))] } }),
       peopleById(links.flatMap((link) => (link.linkedBy ? [link.linkedBy] : []))),
     ]);
     const repoById = new Map(repos.map((repo) => [repo.id, repo]));
-    const dtos: CodeLinkDto[] = links.flatMap((link) => {
+    return (link: CodeLinkDoc): CodeLinkDto[] => {
       const repo = repoById.get(link.repositoryId.toString());
       if (!repo) return [];
       return [
@@ -211,9 +175,59 @@ export function createCodeService(deps: {
           occurredAt: link.occurredAt.toISOString(),
           linkedBy: link.linkedBy ? (people.get(link.linkedBy.toString()) ?? null) : null,
           canUnlink: mayLink && !repo.disconnectedAt,
+          score: link.score,
         },
       ];
-    });
+    };
+  }
+
+  async function view(
+    access: ProjectAccess,
+    user: UserDoc,
+    request: RequestDoc,
+  ): Promise<RequestCodeDto> {
+    const scope = repoScope(access);
+    const visible = (repositoryId: string) => !scope || scope.has(repositoryId);
+    const progress = (await automation.progressFor(request))
+      .filter((entry) => visible(entry.repository.id))
+      .map((entry) => ({
+        repositoryId: entry.repository.id,
+        label: entry.repository.label,
+        progress: entry.progress,
+        needed: entry.needed,
+        disconnected: Boolean(entry.repository.disconnectedAt),
+      }));
+    const all = (
+      await CodeLink.find({ requestId: request._id, state: { $ne: 'dismissed' } })
+        .sort({ occurredAt: -1 })
+        .limit(250)
+    ).filter((link) => visible(link.repositoryId.toString()));
+    const links = all.filter((link) => link.state !== 'suggested');
+    const pending = all.filter((link) => link.state === 'suggested');
+    const counts = {
+      commits: links.filter((link) => link.kind === 'commit' && link.state === 'linked').length,
+      pullRequests: links.filter((link) => link.kind === 'pull_request').length,
+    };
+
+    // Clients: a summary only. No commit messages, titles, authors or links to the code.
+    if (!canSeeCode(access.role)) {
+      return {
+        progress,
+        counts,
+        links: null,
+        suggestions: null,
+        repositories: [],
+        can: { link: false, setNeeds: false },
+      };
+    }
+
+    const isAssignee = request.assigneeIds.some((id) => id.equals(user._id));
+    const mayLink = canLinkCode({ role: access.role, isAssignee }) && !request.archivedAt;
+    const [active, toDto] = await Promise.all([
+      Repository.find({ projectId: access.project._id, disconnectedAt: null }).sort({ label: 1 }),
+      linkMapper(all, mayLink),
+    ]);
+    const dtos = links.flatMap(toDto);
     const repositories = active
       .filter((repo) => visible(repo.id))
       .map((repo) => ({ id: repo.id, label: repo.label }));
@@ -221,6 +235,7 @@ export function createCodeService(deps: {
       progress,
       counts,
       links: dtos,
+      suggestions: pending.flatMap(toDto),
       repositories,
       can: {
         link: mayLink && repositories.length > 0,
@@ -424,6 +439,88 @@ export function createCodeService(deps: {
       }
       const fresh = (await WorkRequest.findById(updated._id)) ?? updated;
       return view(access, user, fresh);
+    },
+
+    /**
+     * A person decides on an AI suggestion: confirming links the commit (and moves the card as a
+     * normal link would); rejecting dismisses it for good. Same rights as linking by hand.
+     */
+    async decideSuggestion(
+      access: ProjectAccess,
+      user: UserDoc,
+      key: string,
+      linkId: string,
+      accept: boolean,
+      meta: RequestMeta,
+    ): Promise<RequestCodeDto> {
+      const request = await findRequest(access, key);
+      if (!isObjectIdOrHexString(linkId)) throw notFound('Suggestion not found.');
+      const link = await CodeLink.findOne({
+        _id: linkId,
+        requestId: request._id,
+        state: 'suggested',
+      });
+      if (!link) throw notFound('Suggestion not found.');
+      const repo = await findRepo(access, link.repositoryId.toString());
+      const isAssignee = request.assigneeIds.some((id) => id.equals(user._id));
+      if (!canLinkCode({ role: access.role, isAssignee })) {
+        throw forbidden('You can decide only on suggestions for work assigned to you.');
+      }
+      if (request.archivedAt) throw badRequest('VALIDATION_ERROR', 'Restore this request first.');
+      const updated = await CodeLink.findOneAndUpdate(
+        { _id: link._id, state: 'suggested' },
+        { $set: accept ? { state: 'linked', linkedBy: user._id } : { state: 'dismissed' } },
+        { returnDocument: 'after' },
+      );
+      if (!updated) throw conflict('CONFLICT', 'Someone already decided on this suggestion.');
+      await auditCode(
+        access,
+        user,
+        request,
+        accept ? 'code.suggestion_confirmed' : 'code.suggestion_rejected',
+        { repository: repo.label, kind: 'commit', ref: shortSha(link.ref), score: link.score },
+        meta,
+      );
+      automation.publishRequest(request);
+      if (accept && !repo.disconnectedAt) {
+        await automation.automate(request, 'commit', meta.via, { user, role: access.role });
+      }
+      const fresh = (await WorkRequest.findById(request._id)) ?? request;
+      return view(access, user, fresh);
+    },
+
+    /** Pending suggestions across the project, for the Code tab. */
+    async suggestions(access: ProjectAccess, user: UserDoc): Promise<CodeSuggestionDto[]> {
+      const scope = repoScope(access);
+      const links = await CodeLink.find({
+        projectId: access.project._id,
+        state: 'suggested',
+        ...(scope ? { repositoryId: { $in: [...scope] } } : {}),
+      })
+        .sort({ score: -1, occurredAt: -1 })
+        .limit(50);
+      const requests = await WorkRequest.find({
+        _id: { $in: links.map((link) => link.requestId) },
+        archivedAt: null,
+      });
+      const requestById = new Map(requests.map((request) => [request.id, request]));
+      const toDto = await linkMapper(links, false);
+      return links.flatMap((link) => {
+        const request = requestById.get(link.requestId.toString());
+        const [dto] = toDto(link);
+        if (!request || !dto) return [];
+        const canDecide = canLinkCode({
+          role: access.role,
+          isAssignee: request.assigneeIds.some((id) => id.equals(user._id)),
+        });
+        return [
+          {
+            link: dto,
+            request: { key: request.key, title: request.title, status: request.status },
+            canDecide,
+          },
+        ];
+      });
     },
 
     /** Latest commits across the project's repositories, with the requests they mention. */

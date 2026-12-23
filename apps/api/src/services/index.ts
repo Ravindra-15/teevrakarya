@@ -4,6 +4,7 @@ import { createGitHubGateway, type GitHubGateway } from '../github/gateway';
 import { createFileStore } from '../intake/storage';
 import { registerWithInvite } from './accounts';
 import { createAuthService } from './auth';
+import { createAssistantService } from './assistant';
 import { createCodeService } from './code';
 import { createCommentService } from './comments';
 import { createFeedbackService } from './feedback';
@@ -53,7 +54,19 @@ export function createServices(deps: AppDeps) {
   const sessions = createSessionService({ env: deps.env, realtime });
   const notifications = createNotificationService({ ...deps, realtime });
   const store = deps.store ?? createFileStore(deps.env);
-  const requests = createRequestService({ realtime, notifications });
+  const requests = createRequestService({
+    realtime,
+    notifications,
+    // Keep embeddings fresh for AI matching and the assistant (the worker computes them).
+    onContentChanged: (request) => {
+      if (deps.env.EMBEDDINGS === 'off') return;
+      deps.queue
+        .enqueue('ai.embed_request', { requestId: request.id })
+        .catch((error: unknown) =>
+          deps.logger.warn({ err: error }, 'Could not queue an embedding'),
+        );
+    },
+  });
   const gateway = gatewayFrom(deps);
   const automation = createCodeAutomation({ realtime, notifications, logger: deps.logger });
   return {
@@ -96,6 +109,7 @@ export function createServices(deps: AppDeps) {
       logger: deps.logger,
       webUrl: deps.env.GITHUB_WEB_URL,
     }),
+    assistant: createAssistantService({ env: deps.env, queue: deps.queue, logger: deps.logger }),
     code: createCodeService({
       gateway,
       automation,

@@ -122,9 +122,12 @@ export async function findRequest(access: ProjectAccess, key: string): Promise<R
 export function createRequestService({
   realtime,
   notifications,
+  onContentChanged,
 }: {
   realtime: Realtime;
   notifications: NotificationService;
+  /** Called after a request's title, details or done-when checks change (e.g. to re-embed it). */
+  onContentChanged?: (request: RequestDoc) => void;
 }) {
   /** Tells everyone who may see this request that it changed (IDs only; they re-fetch). */
   function publish(access: ProjectAccess, request: RequestDoc) {
@@ -374,6 +377,7 @@ export function createRequestService({
         return created;
       });
       publish(access, request);
+      onContentChanged?.(request);
       await notifications.requestCreated(access, request, user);
       if (request.assigneeIds.length)
         await notifications.requestAssigned(access, request, user, request.assigneeIds);
@@ -478,6 +482,7 @@ export function createRequestService({
         return saved;
       });
       publish(access, updated);
+      if ('title' in set || 'description' in set || 'doneWhen' in set) onContentChanged?.(updated);
       if (input.assigneeIds !== undefined) {
         const before = new Set(request.assigneeIds.map(String));
         const added = updated.assigneeIds.filter((id) => !before.has(id.toString()));

@@ -1,5 +1,6 @@
 import type {
   AvailableRepoDto,
+  CodeSuggestionDto,
   CommitDto,
   ConnectRepositoryInput,
   GithubCallbackInput,
@@ -20,6 +21,7 @@ export const codeKeys = {
   available: (projectId: string) => ['projects', projectId, 'code', 'available'] as const,
   repos: (projectId: string) => ['projects', projectId, 'code', 'repos'] as const,
   commits: (projectId: string) => ['projects', projectId, 'code', 'commits'] as const,
+  suggestions: (projectId: string) => ['projects', projectId, 'code', 'suggestions'] as const,
   request: (projectId: string, key: string) =>
     ['projects', projectId, 'code', 'request', key] as const,
 };
@@ -197,6 +199,43 @@ export function useSetMemberRepos(projectId: string) {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: projectKeys.members(projectId) });
+    },
+  });
+}
+
+export function useSuggestions(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: codeKeys.suggestions(projectId),
+    queryFn: () =>
+      api<{ suggestions: CodeSuggestionDto[] }>(`${base(projectId)}/suggestions`).then(
+        (res) => res.suggestions,
+      ),
+    enabled,
+  });
+}
+
+/** Confirm (link) or reject an AI suggestion; the request's code view comes back. */
+export function useDecideSuggestion(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      requestKey,
+      linkId,
+      accept,
+    }: {
+      requestKey: string;
+      linkId: string;
+      accept: boolean;
+    }) =>
+      api<RequestCodeDto>(`${base(projectId)}/requests/${requestKey}/suggestions/${linkId}`, {
+        method: 'POST',
+        body: { accept },
+      }),
+    onSuccess: (code, { requestKey }) => {
+      queryClient.setQueryData(codeKeys.request(projectId, requestKey), code);
+      void queryClient.invalidateQueries({ queryKey: codeKeys.suggestions(projectId) });
+      void queryClient.invalidateQueries({ queryKey: requestKeys.list(projectId) });
+      void queryClient.invalidateQueries({ queryKey: requestKeys.detail(projectId, requestKey) });
     },
   });
 }

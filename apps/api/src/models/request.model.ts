@@ -52,6 +52,10 @@ export interface IRequest {
   repoIds: Types.ObjectId[];
   /** Repositories a lead marked as not needed for this request. */
   reposNotNeeded: Types.ObjectId[];
+  /** Vector for AI matching and the assistant; loaded only on request (select: false). */
+  embedding?: number[];
+  embeddingModel: string | null;
+  embeddingHash: string | null;
   /** Commercial: only the project manager and client owner see these. */
   isPaidChange: boolean;
   estimate: IEstimate | null;
@@ -99,6 +103,9 @@ const requestSchema = new Schema<IRequest>(
     feedbackId: { type: Schema.Types.ObjectId, ref: 'Feedback', default: null },
     repoIds: { type: [Schema.Types.ObjectId], ref: 'Repository', default: [] },
     reposNotNeeded: { type: [Schema.Types.ObjectId], ref: 'Repository', default: [] },
+    embedding: { type: [Number], default: undefined, select: false },
+    embeddingModel: { type: String, default: null },
+    embeddingHash: { type: String, default: null },
     isPaidChange: { type: Boolean, default: false },
     estimate: { type: estimateSchema, default: null },
     rank: { type: Number, required: true },

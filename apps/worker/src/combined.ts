@@ -16,7 +16,13 @@ import {
 } from '@teevrakarya/api/server';
 import { createMailer } from './email/mailer';
 import { loadWorkerEnv } from './env';
-import { createWorkerCodeProcessor, gatewayFromEnv } from './code';
+import {
+  createWorkerAssistant,
+  createWorkerCodeProcessor,
+  embedderFromEnv,
+  gatewayFromEnv,
+  intakeSimilarity,
+} from './code';
 import { registerJobs } from './jobs';
 import { createTesseractReader } from './ocr';
 
@@ -39,6 +45,8 @@ const store = createFileStore(apiEnv);
 const gateway = gatewayFromEnv(apiEnv);
 const api = createApiServer({ env: apiEnv, logger, queue, store, github: gateway });
 const reader = workerEnv.OCR_ENABLED ? createTesseractReader(logger) : null;
+const embedder = embedderFromEnv(workerEnv.EMBEDDINGS, { cacheDir: workerEnv.MODELS_DIR, logger });
+const ai = createAiAdapter(workerEnv);
 registerJobs(queue, {
   mailer: createMailer(workerEnv, logger),
   logger,
@@ -46,9 +54,10 @@ registerJobs(queue, {
   processFeedback: createIntakeProcessor({
     store,
     reader,
-    ai: createAiAdapter(workerEnv),
+    ai,
     realtime: api.realtime,
     logger,
+    similarity: intakeSimilarity(embedder, workerEnv.VECTOR_SEARCH),
   }),
   code: createWorkerCodeProcessor({
     gateway,
@@ -57,9 +66,21 @@ registerJobs(queue, {
     logger,
     webUrl: apiEnv.WEB_URL,
     githubWebUrl: apiEnv.GITHUB_WEB_URL,
+    matchCommits: embedder !== null,
+  }),
+  assistant: createWorkerAssistant({
+    embedder,
+    vectorSearch: workerEnv.VECTOR_SEARCH,
+    ai,
+    realtime: api.realtime,
+    logger,
+    ...(workerEnv.AI_SUGGEST_THRESHOLD !== undefined
+      ? { suggestThreshold: workerEnv.AI_SUGGEST_THRESHOLD }
+      : {}),
   }),
 });
 await queue.start();
+if (embedder) await queue.enqueue('ai.backfill', {});
 if (gateway) await scheduleCatchUps(queue, logger);
 await api.listen(apiEnv.PORT);
 logger.info(
@@ -74,6 +95,7 @@ async function shutdown(signal: string) {
   await api.close();
   await queue.close();
   await reader?.close();
+  await embedder?.close?.();
   await disconnectDb();
   process.exit(0);
 }

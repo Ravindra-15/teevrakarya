@@ -114,6 +114,12 @@ export const router = createBrowserRouter([
                     }),
                   },
                   {
+                    path: 'assistant',
+                    lazy: async () => ({
+                      Component: (await import('@/features/assistant/AssistantPage')).AssistantPage,
+                    }),
+                  },
+                  {
                     path: 'code',
                     lazy: async () => ({
                       Component: (await import('@/features/code/CodePage')).CodePage,

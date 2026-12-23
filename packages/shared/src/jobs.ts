@@ -67,12 +67,34 @@ export const githubImportJobSchema = z.object({ repositoryId: objectId });
 /** After downtime: fetch what was missed since the last seen commit. */
 export const githubCatchUpJobSchema = z.object({ repositoryId: objectId });
 
+/** Compute (or refresh) a request's embedding. */
+export const embedRequestJobSchema = z.object({ requestId: objectId });
+
+/** Suggest requests for commits that mention none (embeddings), for a person to confirm. */
+export const matchCommitsJobSchema = z.object({
+  repositoryId: objectId,
+  shas: z
+    .array(z.string().regex(/^[0-9a-f]{40}$/))
+    .min(1)
+    .max(100),
+});
+
+/** Answer a question or write a daily report. */
+export const answerJobSchema = z.object({ answerId: objectId });
+
+/** Embed requests that have no embedding for the current model yet. */
+export const backfillJobSchema = z.object({ projectId: objectId.optional() });
+
 export const JOB_SCHEMAS = {
   'email.send': sendEmailJobSchema,
   'feedback.process': processFeedbackJobSchema,
   'github.webhook': githubWebhookJobSchema,
   'github.import': githubImportJobSchema,
   'github.catch_up': githubCatchUpJobSchema,
+  'ai.embed_request': embedRequestJobSchema,
+  'ai.match_commits': matchCommitsJobSchema,
+  'ai.answer': answerJobSchema,
+  'ai.backfill': backfillJobSchema,
 } as const;
 
 export type JobName = keyof typeof JOB_SCHEMAS;

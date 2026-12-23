@@ -32,7 +32,12 @@ export const LINK_SOURCE_LABELS: Record<CodeLinkDto['source'], string> = {
   pull_request: 'Found in the pull request',
   branch: 'Found in the branch name',
   manual: 'Linked by hand',
+  suggestion: 'Suggested by AI and confirmed',
 };
+
+/** "0.836" → "84% match". */
+export const matchText = (score: number | null) =>
+  score === null ? 'Suggested' : `${Math.round(Math.max(0, Math.min(1, score)) * 100)}% match`;
 
 /** One short phrase for a card badge, or null when no code is linked. */
 export function codeBadgeText(code: RequestCodeSummary): string | null {

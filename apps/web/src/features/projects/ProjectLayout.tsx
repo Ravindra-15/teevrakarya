@@ -1,5 +1,6 @@
 import { ArrowLeft, FolderX } from 'lucide-react';
-import { Link, NavLink, Outlet, useParams } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router';
 import { RoleBadge } from '@/components/common/Badges';
 import { EmptyState, ErrorState } from '@/components/common/States';
 import { Button } from '@/components/ui/button';
@@ -22,13 +23,38 @@ const TABS: { to: string; label: string; end: boolean; permissions?: readonly st
   { to: 'board', label: 'Board', end: false },
   { to: 'feedback', label: 'Feedback', end: false, permissions: FEEDBACK_PERMISSIONS },
   { to: 'code', label: 'Code', end: false, permissions: CODE_PERMISSIONS },
+  {
+    to: 'assistant',
+    label: 'Assistant',
+    end: false,
+    permissions: ['assistant.ask', 'report.daily'],
+  },
   { to: 'members', label: 'People', end: false },
   { to: 'history', label: 'History', end: false, permissions: HISTORY_PERMISSIONS },
 ];
 
+/** On narrow screens the tabs scroll sideways; the current one is always brought into view. */
+function useActiveTabInView(ready: boolean) {
+  const navRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (!ready) return;
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active) return;
+    const navBox = nav.getBoundingClientRect();
+    const tabBox = active.getBoundingClientRect();
+    if (tabBox.left >= navBox.left && tabBox.right <= navBox.right) return;
+    nav.scrollLeft += tabBox.left - navBox.left - (navBox.width - tabBox.width) / 2;
+  }, [pathname, ready]);
+  return navRef;
+}
+
 export function ProjectLayout() {
   const { projectId = '' } = useParams();
   const project = useProject(projectId);
+  // The tabs exist once the project has loaded.
+  const tabsRef = useActiveTabInView(project.isSuccess);
   const user = useCurrentUser();
   const online = useProjectRoom(projectId).filter((person) => person.id !== user.id);
   usePageTitle(project.data?.name ?? 'Project');
@@ -82,6 +108,7 @@ export function ProjectLayout() {
       </div>
 
       <nav
+        ref={tabsRef}
         aria-label="Project sections"
         className="-mx-4 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0"
       >
