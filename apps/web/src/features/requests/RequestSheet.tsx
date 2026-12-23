@@ -57,6 +57,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useCurrentUser } from '@/features/auth/use-auth';
+import { RequestCodeSection } from '@/features/code/RequestCodeSection';
 import { useProjectMembers } from '@/features/projects/queries';
 import { useFormatters } from '@/hooks/use-formatters';
 import { isApiError } from '@/lib/errors';
@@ -484,6 +485,8 @@ function RequestDetail({
             </ul>
           </Row>
         </dl>
+
+        <RequestCodeSection project={project} request={request} />
 
         <Separator />
         <CommentsPanel projectId={project.id} request={request} />

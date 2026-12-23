@@ -30,7 +30,11 @@ export function createHistoryService() {
         scope = 'code_and_own';
         filter = {
           projectId,
-          $or: [{ action: { $regex: '^(repo|commit)\\.' } }, { actorId: user._id }],
+          $or: [
+            { action: { $regex: '^(repo|commit|code|github)\\.' } },
+            { via: 'webhook' },
+            { actorId: user._id },
+          ],
         };
       } else if (can(access.role, 'history.viewOwnActions')) {
         scope = 'own';

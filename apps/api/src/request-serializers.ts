@@ -10,6 +10,7 @@ import {
   type MeetingDto,
   type PersonRef,
   type ProjectRole,
+  type RequestCodeSummary,
   type RequestDto,
 } from '@teevrakarya/shared';
 import type { IAuditEvent } from './models/events.model';
@@ -24,7 +25,11 @@ export interface RequestLookups {
   people: Map<string, PersonRef>;
   meetings: Map<string, { id: string; title: string; date: string }>;
   commentCounts: Map<string, number>;
+  /** Linked code per request (counts only). */
+  code: Map<string, RequestCodeSummary>;
 }
+
+const NO_CODE: RequestCodeSummary = { commits: 0, pullRequests: 0, progress: 'none' };
 
 /** Fields that carry money or commercial terms. Stripped for everyone without commercial access. */
 const COMMERCIAL_KEYS = ['estimate', 'isPaidChange', 'budgetStatus'] as const;
@@ -74,6 +79,7 @@ export function toRequestDto(
     doneWhen: [...(request.doneWhen ?? [])],
     suggestedPriority: request.suggestedPriority ?? null,
     feedbackId: request.feedbackId?.toString() ?? null,
+    code: lookups.code.get(request.id) ?? NO_CODE,
     rank: request.rank,
     version: request.version,
     archivedAt: iso(request.archivedAt),

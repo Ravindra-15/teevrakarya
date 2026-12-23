@@ -5,6 +5,7 @@ import {
   type ProjectRole,
 } from '@teevrakarya/shared';
 import {
+  FolderGit2,
   LogOut,
   MailPlus,
   MoreHorizontal,
@@ -38,6 +39,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFormatters } from '@/hooks/use-formatters';
 import { errorMessage } from '@/lib/errors';
+import { MemberReposDialog } from '../code/MemberReposDialog';
+import { useRepositories } from '../code/queries';
 import { InviteDialog } from './InviteDialog';
 import { useProjectContext } from './project-context';
 import {
@@ -78,6 +81,11 @@ export function ProjectMembersPage() {
   const revoke = useRevokeInvite(project.id);
   const [inviting, setInviting] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  const [limiting, setLimiting] = useState<ProjectMemberDto | null>(null);
+  const canLimitRepos = (project.permissions as string[]).includes('repo.connect');
+  const repositories = useRepositories(project.id, canLimitRepos);
+  const activeRepos = (repositories.data ?? []).filter((repo) => !repo.disconnectedAt);
+  const repoLabels = new Map(activeRepos.map((repo) => [repo.id, repo.label]));
 
   function setRole(member: ProjectMemberDto, role: ProjectRole) {
     changeRole.mutate(
@@ -134,6 +142,14 @@ export function ProjectMembersPage() {
                             : 'Project member')}
                         <span className="hidden md:inline"> · since {date(member.joinedAt)}</span>
                       </p>
+                      {member.repoIds?.length ? (
+                        <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+                          <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" />
+                          {member.repoIds
+                            .map((id) => repoLabels.get(id) ?? 'Repository')
+                            .join(', ')}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
                       <RoleBadge role={member.role} />
@@ -170,6 +186,14 @@ export function ProjectMembersPage() {
                                 ))}
                               </DropdownMenuSubContent>
                             </DropdownMenuSub>
+                          ) : null}
+                          {member.canManage &&
+                          canLimitRepos &&
+                          member.role === 'developer' &&
+                          activeRepos.length > 0 ? (
+                            <DropdownMenuItem onSelect={() => setLimiting(member)}>
+                              <FolderGit2 /> Repositories…
+                            </DropdownMenuItem>
                           ) : null}
                           {member.canManage ? (
                             <>
@@ -277,6 +301,14 @@ export function ProjectMembersPage() {
 
       {canInvite ? (
         <InviteDialog project={project} open={inviting} onOpenChange={setInviting} />
+      ) : null}
+      {limiting ? (
+        <MemberReposDialog
+          projectId={project.id}
+          member={limiting}
+          repositories={activeRepos}
+          onOpenChange={(open) => !open && setLimiting(null)}
+        />
       ) : null}
 
       <ConfirmDialog

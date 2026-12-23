@@ -9,6 +9,9 @@ import {
   ArrowRightLeft,
   BadgeIndianRupee,
   CalendarClock,
+  GitCommitHorizontal,
+  GitMerge,
+  GitPullRequest,
   MessageSquare,
   ShieldQuestion,
 } from 'lucide-react';
@@ -25,6 +28,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useFormatters } from '@/hooks/use-formatters';
 import { cn } from '@/lib/utils';
+import { codeBadgeText } from '@/features/code/code-text';
 import { PriorityBadge, TeamOnlyBadge, TypeBadge } from './RequestBadges';
 
 /** "Move to…" menu: the keyboard- and touch-friendly alternative to dragging. */
@@ -155,6 +159,7 @@ export function RequestCard({
               {request.commentCount}
             </span>
           ) : null}
+          <CodeBadge request={request} />
         </span>
         <span className="flex items-center gap-1.5">
           <AssigneeStack request={request} />
@@ -162,5 +167,29 @@ export function RequestCard({
         </span>
       </div>
     </article>
+  );
+}
+
+/** Linked code at a glance: commits, an open pull request, or merged. */
+function CodeBadge({ request }: { request: RequestDto }) {
+  const text = codeBadgeText(request.code);
+  if (!text) return null;
+  const Icon =
+    request.code.progress === 'merged'
+      ? GitMerge
+      : request.code.progress === 'in_review'
+        ? GitPullRequest
+        : GitCommitHorizontal;
+  return (
+    <span
+      className={cn(
+        'flex items-center gap-1',
+        request.code.progress === 'merged' && 'font-medium text-success',
+      )}
+      title="Linked code"
+    >
+      <Icon className="size-3.5" aria-hidden="true" />
+      {text}
+    </span>
   );
 }

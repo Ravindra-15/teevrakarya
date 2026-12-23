@@ -1,4 +1,5 @@
 import { maskEmail } from '@teevrakarya/shared';
+import type { CodeProcessor } from '@teevrakarya/api/github';
 import type { ProcessFeedback } from '@teevrakarya/api/intake';
 import type { JobQueue } from '@teevrakarya/api/queue';
 import type { Logger } from 'pino';
@@ -10,6 +11,8 @@ export interface WorkerJobDeps {
   logger: Logger;
   /** Reads screenshots and splits feedback into drafts (see @teevrakarya/api/intake). */
   processFeedback: ProcessFeedback;
+  /** GitHub deliveries, first-connect imports and catch-ups (see @teevrakarya/api/github). */
+  code: Pick<CodeProcessor, 'processDelivery' | 'importRepository' | 'catchUpRepository'>;
 }
 
 /** Registers every job handler the worker runs. Payloads arrive already validated by the queue. */
@@ -27,5 +30,18 @@ export function registerJobs(queue: JobQueue, deps: WorkerJobDeps): void {
   queue.process('feedback.process', async (payload, meta) => {
     await deps.processFeedback(payload.feedbackId, meta);
     deps.logger.info({ feedbackId: payload.feedbackId, attempt: meta.attempt }, 'Feedback read');
+  });
+
+  queue.process('github.webhook', async (payload, meta) => {
+    await deps.code.processDelivery(payload.deliveryId, meta);
+  });
+
+  queue.process('github.import', async (payload, meta) => {
+    await deps.code.importRepository(payload.repositoryId, meta);
+    deps.logger.info({ repositoryId: payload.repositoryId }, 'Repository imported');
+  });
+
+  queue.process('github.catch_up', async (payload, meta) => {
+    await deps.code.catchUpRepository(payload.repositoryId, meta);
   });
 }

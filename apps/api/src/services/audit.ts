@@ -50,7 +50,10 @@ export type SecurityEventType =
   | 'password.reset'
   | 'password.changed'
   | 'sessions.revoked_all'
-  | 'account.deleted';
+  | 'account.deleted'
+  | 'github.webhook_signature_invalid'
+  | 'github.state_mismatch'
+  | 'github.installation_mismatch';
 
 /** Security log, kept for DPDP breach logging and investigations. */
 export async function logSecurityEvent(

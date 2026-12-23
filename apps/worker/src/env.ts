@@ -1,3 +1,4 @@
+import { checkGithubEnv, githubEnvShape } from '@teevrakarya/api/github-env';
 import { aiEnvShape, checkIntakeEnv, storageEnvShape } from '@teevrakarya/api/intake-env';
 import { z } from 'zod';
 
@@ -30,11 +31,15 @@ const workerEnvSchema = z
     SMTP_PASS: z.string().optional(),
     RESEND_API_KEY: z.string().optional(),
     OUTBOX_DIR: z.string().default('.data/outbox'),
+    /** Base URL of the web app, for links in notification emails sent by jobs. */
+    WEB_URL: z.url().default('http://localhost:5173'),
     ...storageEnvShape,
     ...aiEnvShape,
+    ...githubEnvShape,
   })
   .superRefine((env, ctx) => {
     checkIntakeEnv(env, ctx);
+    checkGithubEnv(env, ctx);
     if (env.EMAIL_PROVIDER === 'smtp' && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS)) {
       ctx.addIssue({
         code: 'custom',

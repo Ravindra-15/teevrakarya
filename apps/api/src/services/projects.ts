@@ -189,6 +189,10 @@ export function createProjectService({ realtime }: { realtime: Realtime }) {
           joinedAt: membership.createdAt.toISOString(),
           isYou: user.id === userId,
           canManage: user.id !== userId && canManageMemberRole(access.role, membership.role),
+          // Repository limits are team information: only team viewers get them.
+          ...(showContact && membership.role === 'developer'
+            ? { repoIds: membership.repoIds.map(String) }
+            : {}),
         });
       }
 

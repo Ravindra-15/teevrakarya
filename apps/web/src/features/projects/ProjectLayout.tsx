@@ -9,6 +9,7 @@ import { isApiError } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import type { ProjectOutletContext } from './project-context';
 import { useCurrentUser } from '../auth/use-auth';
+import { CODE_PERMISSIONS } from '../code/code-text';
 import { FEEDBACK_PERMISSIONS } from '../feedback/feedback-text';
 import { OnlineNow } from '../realtime/OnlineNow';
 import { useProjectRoom } from '../realtime/use-project-room';
@@ -20,6 +21,7 @@ const TABS: { to: string; label: string; end: boolean; permissions?: readonly st
   { to: '', label: 'Overview', end: true },
   { to: 'board', label: 'Board', end: false },
   { to: 'feedback', label: 'Feedback', end: false, permissions: FEEDBACK_PERMISSIONS },
+  { to: 'code', label: 'Code', end: false, permissions: CODE_PERMISSIONS },
   { to: 'members', label: 'People', end: false },
   { to: 'history', label: 'History', end: false, permissions: HISTORY_PERMISSIONS },
 ];

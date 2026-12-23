@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Env } from '../config/env';
 import { createAuthController } from '../controllers/auth.controller';
 import { createFeedbackController } from '../controllers/feedback.controller';
+import { createGithubController } from '../controllers/github.controller';
 import { createInvitesController } from '../controllers/invites.controller';
 import { createMeController } from '../controllers/me.controller';
 import { createNotificationsController } from '../controllers/notifications.controller';
@@ -37,6 +38,7 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   const work = createRequestsController({ services });
   const notifications = createNotificationsController({ services });
   const feedback = createFeedbackController({ services });
+  const github = createGithubController({ services });
 
   const router = Router();
 
@@ -220,9 +222,73 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
     feedback.releaseUpload,
   );
 
+  // ---- GitHub and code (repository rights and developer limits are checked in the services) ----
+  scoped.get('/github', requirePermission('code.view'), github.setup);
+  scoped.post(
+    '/github/install',
+    requirePermission('repo.connect'),
+    limiters.write,
+    github.startInstall,
+  );
+  scoped.get('/github/repositories', requirePermission('repo.connect'), github.availableRepos);
+  scoped.get('/repositories', requirePermission('code.view'), github.listRepos);
+  scoped.post(
+    '/repositories',
+    requirePermission('repo.connect'),
+    limiters.write,
+    github.connectRepo,
+  );
+  scoped.patch(
+    '/repositories/:repositoryId',
+    requirePermission('repo.connect'),
+    limiters.write,
+    github.updateRepo,
+  );
+  scoped.post(
+    '/repositories/:repositoryId/sync',
+    requirePermission('repo.connect'),
+    limiters.write,
+    github.syncRepo,
+  );
+  scoped.delete(
+    '/repositories/:repositoryId',
+    requirePermission('repo.connect'),
+    limiters.write,
+    github.disconnectRepo,
+  );
+  scoped.patch(
+    '/members/:userId/repositories',
+    requirePermission('repo.connect'),
+    limiters.write,
+    github.setMemberRepos,
+  );
+  scoped.get('/commits', requirePermission('code.view'), github.recentCommits);
+  scoped.get('/requests/:key/code', requirePermission('project.view'), github.requestCode);
+  scoped.post(
+    '/requests/:key/code',
+    requirePermission('commit.link', 'commit.linkAssigned'),
+    limiters.write,
+    github.linkCode,
+  );
+  scoped.delete(
+    '/requests/:key/code/:linkId',
+    requirePermission('commit.link', 'commit.linkAssigned'),
+    limiters.write,
+    github.unlinkCode,
+  );
+  scoped.put(
+    '/requests/:key/repositories/:repositoryId',
+    requirePermission('commit.link'),
+    limiters.write,
+    github.setRepoNeed,
+  );
+
   projectsRouter.use('/:projectId', scoped);
 
   router.use('/projects', requireAuth, projectsRouter);
+
+  // ---- Back from installing the GitHub App (the person's GitHub access is checked in the service) ----
+  router.post('/github/callback', requireAuth, limiters.auth, github.completeInstall);
 
   // ---- Screenshot files: signed, short-lived links (checked in the service) ----
   router.get('/files/:uploadId', feedback.readFile);

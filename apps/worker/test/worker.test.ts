@@ -8,10 +8,16 @@ import { describe, expect, it } from 'vitest';
 import { createFileMailer, type EmailMessage, type Mailer } from '../src/email/mailer';
 import { escapeHtml, renderEmail } from '../src/email/templates';
 import { parseWorkerEnv } from '../src/env';
+import { gatewayFromEnv } from '../src/code';
 import { registerJobs } from '../src/jobs';
 import { createTesseractReader } from '../src/ocr';
 
 const silent = pino({ level: 'silent' });
+const noCode = {
+  processDelivery: () => Promise.resolve(),
+  importRepository: () => Promise.resolve(),
+  catchUpRepository: () => Promise.resolve(),
+};
 
 describe('email templates', () => {
   it('renders the verification email with a working link', () => {
@@ -82,7 +88,12 @@ describe('email job', () => {
       send: (message) => Promise.resolve(void sent.push(message)),
     };
     const queue = new MemoryQueue();
-    registerJobs(queue, { mailer, logger: silent, processFeedback: () => Promise.resolve() });
+    registerJobs(queue, {
+      mailer,
+      logger: silent,
+      processFeedback: () => Promise.resolve(),
+      code: noCode,
+    });
     await queue.start();
 
     const job: SendEmailJob = {
@@ -178,6 +189,7 @@ describe('feedback job', () => {
       mailer: { name: 'fake', send: () => Promise.resolve() },
       logger: silent,
       processFeedback: (feedbackId, meta) => Promise.resolve(void calls.push({ feedbackId, meta })),
+      code: noCode,
     });
     await queue.start();
     await queue.enqueue('feedback.process', { feedbackId: '64b7f0c2a1b2c3d4e5f60718' });
@@ -213,4 +225,38 @@ describe('screenshot OCR (Tesseract.js with the bundled English data, no network
       await reader.close();
     }
   }, 60_000);
+});
+
+describe('GitHub jobs', () => {
+  it('routes deliveries, imports and catch-ups to the code processor', async () => {
+    const calls: string[] = [];
+    const queue = new MemoryQueue();
+    registerJobs(queue, {
+      mailer: { name: 'fake', send: () => Promise.resolve() },
+      logger: silent,
+      processFeedback: () => Promise.resolve(),
+      code: {
+        processDelivery: (id) => Promise.resolve(void calls.push(`delivery ${id}`)),
+        importRepository: (id) => Promise.resolve(void calls.push(`import ${id}`)),
+        catchUpRepository: (id) => Promise.resolve(void calls.push(`catch-up ${id}`)),
+      },
+    });
+    await queue.start();
+    const repositoryId = '64b7f0c2a1b2c3d4e5f60718';
+    await queue.enqueue('github.webhook', { deliveryId: 'abc-123' });
+    await queue.enqueue('github.import', { repositoryId });
+    await queue.enqueue('github.catch_up', { repositoryId });
+    await queue.drain();
+    expect(calls).toEqual([
+      'delivery abc-123',
+      `import ${repositoryId}`,
+      `catch-up ${repositoryId}`,
+    ]);
+  });
+
+  it('turns GitHub off unless every app setting is present', () => {
+    const base = { MONGODB_URI: 'mongodb://127.0.0.1:27018/tk' };
+    expect(gatewayFromEnv(parseWorkerEnv(base))).toBeNull();
+    expect(() => parseWorkerEnv({ ...base, GITHUB_APP_ID: '1' })).toThrow(/GitHub needs all/);
+  });
 });

@@ -35,6 +35,7 @@ function request(overrides: Partial<RequestDto>): RequestDto {
     doneWhen: [],
     suggestedPriority: null,
     feedbackId: null,
+    code: { commits: 0, pullRequests: 0, progress: 'none' },
     rank: 0,
     version: 0,
     archivedAt: null,

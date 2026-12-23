@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { Env } from '../config/env';
 import type { AuditVia } from '../models/events.model';
+import type { GitHubGateway } from '../github/gateway';
 import type { FileStore } from '../intake/storage';
 import type { JobQueue } from '../queue/types';
 import type { Realtime } from '../realtime/types';
@@ -27,4 +28,6 @@ export interface AppDeps {
   realtime: Realtime;
   /** Where screenshots are stored. Leave out to build one from FILE_STORAGE. */
   store?: FileStore;
+  /** GitHub: leave out to build one from the GITHUB_* settings; null turns it off; tests pass a fake. */
+  github?: GitHubGateway | null;
 }

@@ -112,6 +112,14 @@ Rules:
 - **Voice:** the browser's Web Speech API (English (India), Hindi, English (US)); only the text reaches Teevrakarya.
 - **Duplicates:** each draft is compared with the project's open requests the author can see; a close match is shown as "Looks like TK-12" (word overlap now, embeddings in Phase 6).
 
+**Code tracking (decided in Phase 5):**
+- **Connecting GitHub:** through a GitHub App with read-only permissions (Contents, Metadata, Pull requests), never personal tokens. Project managers and tech leads install it; an installation is linked to the workspace only after GitHub confirms, with the person's own sign-in, that they can manage it. Each GitHub repository can be connected to one project at a time, so a key like `TK-12` is never ambiguous.
+- **Linking:** any commit message, pull request title or body, or branch name mentioning a request's key links to that request in the repository's project. One commit may link to several requests. A person can link or unlink code by hand (PMs and tech leads on any request, developers on their own assigned work); an unlinked item is never linked again automatically.
+- **Automatic moves (forward only):** the first linked commit moves *Approved* → *In progress*; an open, non-draft pull request moves *Approved/In progress* → *In review*; a pull request merged into the repository's done branch moves the request to *Done* once every needed repository has a merged pull request. Requests waiting for approval, done or accepted are never moved; nothing ever moves backwards. Moves use the version field like a person's move and notify as usual ("the code was merged").
+- **Needed repositories:** every repository with linked code counts as needed; a lead can add a repository as needed or mark one not needed (which can finish the request). Disconnected repositories no longer hold a request back.
+- **Edge cases:** force-pushed commits are marked removed (cards stay where they are; leads get a notification); a pull request closed without merging is marked closed; renamed or transferred repositories are followed by GitHub's numeric id; uninstalling the app or removing a repository from it disconnects the repository and keeps its links read-only; the first connect imports the last 100 commits and 50 pull requests (links only, no moves); after a restart, or on "Sync now", each repository catches up from its last seen commit.
+- **Who sees code:** PMs, tech leads and developers see commits, pull requests and changed files; developers may be limited to some repositories by a lead. Clients see only per-repository progress and counts, never commit messages, titles, authors or links. Code events are team-only in the history; tech leads see code events and moves made by GitHub.
+
 ---
 
 ## 4. Money and commercial info
@@ -290,18 +298,22 @@ Built in Phase 1:
 
 Later phases:
 
-- `Repository` — projectId, githubRepoId (number), fullName, techTags[], defaultBranch, doneBranch, webhookId, lastSeenCommitSha, connectedAt, disconnectedAt?.
+- `Repository` — projectId, workspaceId, installationId, githubRepoId (number; unique among connected repositories), fullName, label, techTags[], defaultBranch, doneBranch, lastSeenCommitSha, lastEventAt, importStatus, importSummary, connectedBy, connectedAt, disconnectedAt?, disconnectReason?. *(Built in Phase 5: webhooks belong to the GitHub App, so no per-repository webhookId.)*
+- `GithubInstallation` *(Phase 5)* — installationId, workspaceId, account login/id/type, linkedBy, suspendedAt?, deletedAt?.
+- `GithubState` *(Phase 5)* — one-time install state: tokenHash, userId, projectId, expiresAt (10 minutes), usedAt?.
+- `Commit` *(Phase 5)* — repositoryId, sha, message, authorName, authorLogin (no email), committedAt, branches[], files[] (≤100), requestNumbers[], removedAt?.
+- `PullRequest` *(Phase 5)* — repositoryId, number, title, state (open/closed/merged), draft, base/head branch, authorLogin, requestNumbers[], mergedAt?, closedAt?.
 - `Meeting` — projectId, title, date.
 - `Request` — projectId, key ("TK-12"), title, description, type, priority, status, assigneeIds[], repoIds[] (needed), perRepoStatus, meetingId?, isChange, estimate? (PM/client only), confirmedByClientAt?, acceptedAt?, reopenCount, archivedAt?, version, embedding.
-- `CommitLink` — requestId, repositoryId, sha, message, author, url, prNumber?, state (linked/suggested/removed/closed), score?, linkedBy.
+- `CodeLink` *(built as CommitLink's successor in Phase 5)* — requestId, repositoryId, kind (commit/pull_request), ref (SHA or PR number), state (linked/removed/open/merged/closed/dismissed/suggested), source (commit_message/pull_request/branch/manual), title, url, author, occurredAt, baseBranch?, linkedBy? (null = automatic).
 - `Comment` — requestId, authorId, body, visibility (team/shared), attachments[].
 - `Upload` — projectId, workspaceId, feedbackId, uploadedBy, kind ("screenshot"), name, storage (database/cloudinary), storageKey, mimeType, width, height, bytes, ocrStatus, ocrText? (financial details removed; never kept for flagged files), flaggedSensitive, sensitiveReasons[], releasedBy?, deletedAt?. *(Built in Phase 4: the URL is signed per viewer instead of stored.)*
 - `Feedback` *(Phase 4)* — projectId, workspaceId, meetingId?, authorId, authorRole, notes (redacted), redactions, status (queued/processing/ready/failed/cancelled), source (ai/plain), fallbackReason?, aiProvider?, aiModel?, drafts[] (title, description, type, suggested priority, doneWhen[], status pending/created/discarded, requestKey?, duplicateOf?), processedAt?.
 - `StoredFile` *(Phase 4)* — screenshot bytes for the database storage driver.
 - `AiCacheEntry` *(Phase 4)* — key (SHA-256 of prompt version, provider, model and input), drafts; expires after 30 days.
 - `RealtimeEvent` *(Phase 4)* — outbox for live events raised by the worker; the API relays them to Socket.io through a change stream; expires after an hour.
-- `Request` gained `doneWhen[]`, `suggestedPriority?` and `feedbackId?` in Phase 4.
-- `WebhookDelivery` — deliveryId (unique), event, receivedAt, processedAt?.
+- `Request` gained `doneWhen[]`, `suggestedPriority?` and `feedbackId?` in Phase 4, and `repoIds[]` (needed) and `reposNotNeeded[]` in Phase 5 (per-repository progress is computed from its code links).
+- `WebhookDelivery` — deliveryId (unique), event, action?, installationId?, githubRepoId?, payload (cleared once processed), status (queued/processed/ignored/failed), error?, receivedAt (expires after 90 days), processedAt?.
 - `McpToken` — userId, name, hash, scope, expiresAt, revokedAt?.
 - `Notification` — userId, type, payload, readAt?.
 

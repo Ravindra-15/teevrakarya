@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkGithubEnv, githubEnvShape } from './github-env';
 import { checkIntakeEnv, storageEnvShape } from './intake-env';
 
 const booleanString = z
@@ -47,7 +48,10 @@ const envSchema = z
     RATE_LIMIT_UPLOAD: z.coerce.number().int().positive().default(30),
     /** Feedback batches per project per hour: each one may call the AI provider. */
     AI_FEEDBACK_PER_HOUR: z.coerce.number().int().min(1).max(1_000).default(20),
+    /** GitHub webhook deliveries per IP per 15 minutes. */
+    RATE_LIMIT_WEBHOOK: z.coerce.number().int().positive().default(2000),
     ...storageEnvShape,
+    ...githubEnvShape,
   })
   .transform((env) => ({
     ...env,
@@ -55,6 +59,7 @@ const envSchema = z
   }))
   .superRefine((env, ctx) => {
     checkIntakeEnv(env, ctx);
+    checkGithubEnv(env, ctx);
     if (env.NODE_ENV !== 'production') return;
     if (!env.COOKIE_SECURE) {
       ctx.addIssue({

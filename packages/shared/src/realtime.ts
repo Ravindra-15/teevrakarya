@@ -34,6 +34,8 @@ export interface ServerToClientEvents {
   'request.changed': (event: RequestEvent) => void;
   'comment.changed': (event: RequestEvent) => void;
   'meeting.changed': (event: ProjectEvent) => void;
+  /** Connected repositories changed (connected, imported, renamed, disconnected). Team only. */
+  'repos.changed': (event: ProjectEvent) => void;
   /** A feedback batch changed (processed, draft created, screenshot removed). */
   'feedback.changed': (event: FeedbackEvent) => void;
   'members.changed': (event: ProjectEvent) => void;
@@ -63,6 +65,8 @@ export const NOTIFICATION_TYPES = [
   'feedback.ready',
   /** Project managers: a screenshot looked like an invoice or bank document. */
   'feedback.held_upload',
+  /** Leads: a force-push removed commits that were linked to requests. */
+  'code.force_push',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 

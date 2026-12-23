@@ -48,6 +48,10 @@ export interface IRequest {
   /** Priority suggested by the client or AI when the request came from feedback. */
   suggestedPriority: RequestPriority | null;
   feedbackId: Types.ObjectId | null;
+  /** Repositories a lead added as needed (code linked in other repositories counts too). */
+  repoIds: Types.ObjectId[];
+  /** Repositories a lead marked as not needed for this request. */
+  reposNotNeeded: Types.ObjectId[];
   /** Commercial: only the project manager and client owner see these. */
   isPaidChange: boolean;
   estimate: IEstimate | null;
@@ -93,6 +97,8 @@ const requestSchema = new Schema<IRequest>(
     doneWhen: { type: [String], default: [] },
     suggestedPriority: { type: String, enum: [...REQUEST_PRIORITIES, null], default: null },
     feedbackId: { type: Schema.Types.ObjectId, ref: 'Feedback', default: null },
+    repoIds: { type: [Schema.Types.ObjectId], ref: 'Repository', default: [] },
+    reposNotNeeded: { type: [Schema.Types.ObjectId], ref: 'Repository', default: [] },
     isPaidChange: { type: Boolean, default: false },
     estimate: { type: estimateSchema, default: null },
     rank: { type: Number, required: true },

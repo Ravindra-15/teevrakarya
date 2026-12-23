@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createFakeGitHub } from '@teevrakarya/api/github';
 import { createIntakeProcessor, createDatabaseStore } from '@teevrakarya/api/intake';
 import { createQueue } from '@teevrakarya/api/queue';
 import {
@@ -18,6 +19,7 @@ import {
 } from '@teevrakarya/api/server';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { createFileMailer } from './email/mailer';
+import { createWorkerCodeProcessor } from './code';
 import { registerJobs } from './jobs';
 import { createTesseractReader } from './ocr';
 
@@ -63,6 +65,37 @@ const env = parseEnv({
   RATE_LIMIT_WRITE: '100000',
   RATE_LIMIT_UPLOAD: '100000',
   AI_FEEDBACK_PER_HOUR: '1000',
+  // A fake GitHub App: the browser tests sign webhooks with this secret.
+  GITHUB_APP_ID: '1',
+  GITHUB_APP_SLUG: 'teevrakarya-e2e',
+  GITHUB_APP_PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----',
+  GITHUB_APP_CLIENT_ID: 'Iv1.e2e',
+  GITHUB_APP_CLIENT_SECRET: 'e2e-client-secret',
+  GITHUB_WEBHOOK_SECRET:
+    process.env.E2E_GITHUB_WEBHOOK_SECRET ?? 'e2e-github-webhook-secret-0123456789',
+});
+
+// What the fake GitHub account can see: two repositories, one commit already on main.
+const github = createFakeGitHub({ webUrl });
+github.addInstallation(
+  {
+    id: 101,
+    accountLogin: 'verma-digital',
+    accountId: 77,
+    accountType: 'Organization',
+    suspended: false,
+  },
+  [
+    { id: 9001, fullName: 'verma-digital/shopkart-web', private: true, defaultBranch: 'main' },
+    { id: 9002, fullName: 'verma-digital/shopkart-api', private: true, defaultBranch: 'main' },
+  ],
+);
+github.addCommit('verma-digital/shopkart-web', 'main', {
+  sha: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+  message: 'TK-1: fix the coupon total at checkout',
+  authorName: 'Neha Gupta',
+  authorLogin: 'neha-dev',
+  committedAt: '2026-12-22T10:00:00Z',
 });
 const logger = createLogger({ NODE_ENV: 'production', LOG_LEVEL: 'warn' }, 'e2e');
 
@@ -75,7 +108,14 @@ const queue = createQueue({
   logger,
 });
 const store = createDatabaseStore();
-const api = createApiServer({ env, logger, queue, googleVerifier: null, store });
+const api = createApiServer({
+  env,
+  logger,
+  queue,
+  googleVerifier: null,
+  store,
+  github: github.gateway,
+});
 // Real OCR with the bundled English data; AI stays off, so drafts come from the plain splitter.
 const reader = createTesseractReader(logger);
 registerJobs(queue, {
@@ -87,6 +127,14 @@ registerJobs(queue, {
     ai: null,
     realtime: api.realtime,
     logger,
+  }),
+  code: createWorkerCodeProcessor({
+    gateway: github.gateway,
+    queue,
+    realtime: api.realtime,
+    logger,
+    webUrl,
+    githubWebUrl: 'https://github.com',
   }),
 });
 await queue.start();

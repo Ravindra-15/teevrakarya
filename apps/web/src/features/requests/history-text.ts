@@ -32,6 +32,17 @@ const FIELD_NAMES: Record<string, string> = {
   doneWhen: 'done-when checks',
 };
 
+const CODE_REASONS: Record<string, string> = {
+  commit_linked: 'a commit was linked',
+  pull_request_opened: 'a pull request was opened',
+  pull_request_merged: 'the code was merged',
+};
+
+const codeRef = (after: Record<string, unknown>) =>
+  `${typeof after.repository === 'string' ? `${after.repository} ` : ''}${
+    after.kind === 'pull_request' ? 'pull request ' : 'commit '
+  }${typeof after.ref === 'string' ? after.ref : ''}`.trim();
+
 const count = (value: unknown, one: string, many: string) =>
   typeof value === 'number' ? `${value} ${value === 1 ? one : many}` : many;
 
@@ -50,7 +61,11 @@ export function describeEvent(event: HistoryEventDto): string {
       return fields.length ? `changed the ${fields.join(', ')} of ${label}` : `updated ${label}`;
     }
     case 'request.moved':
-      return `moved ${label} from ${statusLabel(before.status)} to ${statusLabel(after.status)}`;
+      return `moved ${label} from ${statusLabel(before.status)} to ${statusLabel(after.status)}${
+        typeof after.reason === 'string'
+          ? ` (${CODE_REASONS[after.reason] ?? 'code activity'})`
+          : ''
+      }`;
     case 'request.approved':
       return `approved ${label}`;
     case 'request.confirmed':
@@ -95,6 +110,36 @@ export function describeEvent(event: HistoryEventDto): string {
       return `removed a member (${roleLabel(before.role)})`;
     case 'project.member_left':
       return 'left the project';
+    case 'code.linked':
+      return `linked ${codeRef(after)} to ${label}${after.manual ? '' : ' (found on GitHub)'}`;
+    case 'code.unlinked':
+      return `unlinked ${codeRef(after)} from ${label}`;
+    case 'code.removed':
+      return `noticed ${codeRef(after)} on ${label} was removed by a force-push`;
+    case 'code.restored':
+      return `noticed ${codeRef(after)} on ${label} is back`;
+    case 'code.pr_merged':
+      return `saw ${codeRef(after)} for ${label} merged`;
+    case 'code.pr_closed':
+      return `saw ${codeRef(after)} for ${label} closed without merging`;
+    case 'code.pr_reopened':
+      return `saw ${codeRef(after)} for ${label} reopened`;
+    case 'code.repo_needed':
+      return `said ${label} needs ${typeof after.repository === 'string' ? after.repository : 'a repository'}`;
+    case 'code.repo_not_needed':
+      return `said ${label} does not need ${typeof after.repository === 'string' ? after.repository : 'a repository'}`;
+    case 'github.linked':
+      return `connected the GitHub account ${typeof after.account === 'string' ? after.account : ''}`.trim();
+    case 'repo.connected':
+      return `connected the repository ${label}`;
+    case 'repo.updated':
+      return `updated the repository ${label}`;
+    case 'repo.disconnected':
+      return `disconnected the repository ${label}${typeof after.reason === 'string' ? ` (${after.reason.toLowerCase()})` : ''}`;
+    case 'repo.imported':
+      return `imported recent history of ${label}: ${count(after.linked, 'link', 'links')} to requests`;
+    case 'repo.member_limited':
+      return 'changed which repositories a developer works on';
     case 'feedback.submitted':
       return typeof after.screenshots === 'number' && after.screenshots > 0
         ? `sent feedback with ${count(after.screenshots, 'screenshot', 'screenshots')}`

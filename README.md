@@ -15,8 +15,9 @@ Built for agencies in India; their clients and team members can join from anywhe
 | 2. Requests and board | Requests (TK-n), Kanban with drag and drop, comments, team-only notes, meetings, history | **Done** |
 | 3. Live updates and notifications | Socket.io rooms, presence, in-app + email notifications | **Done** |
 | 4. AI intake | Notes, voice and screenshots → OCR → AI (or plain) drafts → author checks each | **Done** |
-| 5. GitHub tracking | Multi-repo connect, signed webhooks, TK-n commit linking, per-repo progress | Next |
-| 6–8 | AI matching, client portal + 3D map, MCP server | Planned |
+| 5. GitHub tracking | GitHub App connect, multi-repo, signed webhooks, TK-n linking, automatic moves, catch-up | **Done** |
+| 6. AI matching and assistant | Embeddings, suggested links, ask-the-project, daily reports | Next |
+| 7–8 | Client portal + 3D map, MCP server | Planned |
 
 ### What works today
 
@@ -52,6 +53,11 @@ Built for agencies in India; their clients and team members can join from anywhe
   - The author edits, creates, discards or restores each draft. Likely duplicates of existing requests are flagged. Created requests follow the normal rules, so a client member's request still needs the client owner's confirmation.
   - Uploads are checked by their real bytes and re-saved without metadata (no GPS location), then served only through signed links that expire.
   - Screenshots that look like invoices or bank documents are held back: never sent to AI, visible to the project manager only. Card, account, IFSC and PAN numbers are removed from notes.
+- **GitHub tracking:**
+  - A project manager or tech lead installs the Teevrakarya GitHub App (read-only) on the agency's GitHub account and connects one or more repositories per project (web, API, mobile…), each with a label, tech tags and a "done branch".
+  - Any commit, branch name or pull request mentioning `TK-12` links to that request. The first linked commit moves *Approved* → *In progress*, an open pull request moves it to *In review*, and a pull request merged into the done branch moves it to *Done* once every needed repository is merged (a lead can mark a repository not needed). Cards never move backwards on their own.
+  - Force-pushes mark lost commits as removed and notify the leads; closed pull requests are marked closed; renamed repositories are followed by GitHub's numeric id; uninstalling disconnects repositories but keeps their links read-only; after a restart each repository catches up from its last seen commit.
+  - The team sees commits and pull requests; clients see only per-repository progress and counts. Developers can be limited to some repositories. Leads can link or unlink code by hand; an unlinked commit never comes back automatically.
 - **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
 
 ## Architecture
@@ -64,6 +70,8 @@ flowchart LR
   Q --> Worker["Worker<br/>emails · OCR · AI drafts"]
   Worker --> Mail["SMTP / Resend"]
   Worker -. "optional" .-> AI["Ollama / Groq / Gemini"]
+  GitHub["GitHub App<br/>(read-only)"] -- "signed webhooks" --> API
+  Worker -- "import · catch-up · force-push checks" --> GitHub
   Worker -- "live events via MongoDB outbox" --> DB
   API -- "change stream → Socket.io" --> Browser
   API --> Files[("Screenshots<br/>MongoDB or Cloudinary")]
@@ -116,7 +124,7 @@ Open http://localhost:5173.
 | `npm run lint` | ESLint (type-aware, React hooks and React Compiler rules), no warnings allowed |
 | `npm run typecheck` | TypeScript `strict` for every package |
 | `npm test` | Unit and API tests (Vitest, Supertest, in-memory MongoDB replica set) |
-| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), and phone layouts |
+| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), GitHub connect → linking → live moves (fake GitHub, signed webhooks), and phone layouts |
 | `npm run build` | Production builds of web, API and worker |
 | `npm run check` | Lint + typecheck + tests |
 
@@ -129,6 +137,15 @@ To run the queue on Redis instead of MongoDB, run `docker compose up -d redis` a
 - **Gemini free tier:** create a key at aistudio.google.com, then set `AI_PROVIDER=gemini` and `GEMINI_API_KEY`.
 
 Screenshots are stored in MongoDB by default. To use Cloudinary's free tier, set `FILE_STORAGE=cloudinary` and `CLOUDINARY_URL`.
+
+**GitHub tracking (optional, free).** Create a GitHub App (GitHub → Settings → Developer settings → GitHub Apps):
+
+1. **Callback URL** and **Setup URL**: `http://localhost:5173/app/github/callback` (your web URL in production). Tick *Request user authorization (OAuth) during installation* and *Redirect on update*.
+2. **Webhook URL**: your API's public address + `/api/v1/webhooks/github`, with a random secret of 20+ characters. Locally, expose port 4000 with a free tunnel such as `cloudflared tunnel --url http://localhost:4000`.
+3. **Repository permissions**: *Contents*, *Metadata* and *Pull requests*, all **read-only**. **Events**: *Push*, *Pull request*, *Repository*.
+4. Generate a private key and a client secret, then set the six `GITHUB_*` values in `.env` (see [.env.example](.env.example)).
+
+Without these settings the Code tab says GitHub is not set up, and everything else works as before.
 
 ## Security
 
@@ -144,12 +161,14 @@ Each item below is enforced on the server and covered by tests:
 - **Financial documents:** screenshot text is checked for invoices, bank details, card numbers (Luhn) and PAN/GSTIN. Matches are held back for the project manager and never sent to AI; typed notes lose card, account, IFSC and PAN numbers before they are saved.
 - **AI:** runs only in background jobs, with a per-project hourly limit and a cache. Feedback is fenced as data in the prompt, and output is validated and capped. The Gemini key travels in a header, never in a URL.
 - **Background jobs re-check access:** a feedback job whose author lost access is cancelled instead of processed.
+- **GitHub webhooks:** the HMAC-SHA256 signature (`X-Hub-Signature-256`) is checked on the raw body with a constant-time compare before anything is parsed; failures get 401 and a security-log entry. Each delivery id is stored once (repeats are ignored), work is queued and the endpoint answers at once. Only repositories actively connected, matched by GitHub's numeric id **and** installation id, are processed; keys link only within that repository's project; author emails are never stored and payloads are deleted once processed.
+- **GitHub App, not personal tokens:** read-only permissions, installation tokens that expire within an hour and live only in memory. Linking an installation needs a one-time state (bound to the person and project, 10 minutes) **and** GitHub confirming, with the person's own sign-in, that they can manage that installation, so a forged `installation_id` cannot claim someone else's repositories. Links to GitHub are built from the configured host, never taken from payloads.
 - **Logs:** the audit and security logs are append-only at the application level. In production, also give the database user insert-only rights on them.
 
 ## Deploy (free tiers)
 
 1. **MongoDB Atlas M0:** create a cluster in **AWS Mumbai (ap-south-1)** and copy the connection string.
-2. **Render:** create a Blueprint from [render.yaml](render.yaml). It runs the API and worker in one free web service. Then set the `sync: false` values in the dashboard: `MONGODB_URI`, `WEB_URL`, `CORS_ORIGINS`, SMTP and Google settings.
+2. **Render:** create a Blueprint from [render.yaml](render.yaml). It runs the API and worker in one free web service. Then set the `sync: false` values in the dashboard: `MONGODB_URI`, `WEB_URL`, `CORS_ORIGINS`, SMTP, Google and (optionally) GitHub App settings. The GitHub App's webhook URL is `https://<your-render-service>/api/v1/webhooks/github`.
 3. **Vercel:** import the repo with **Root Directory** `apps/web`, then set `VITE_GOOGLE_CLIENT_ID`. If your Render service has a different URL, update the `/api` rewrite in [apps/web/vercel.json](apps/web/vercel.json).
 4. **Google OAuth:** add the Vercel URL to "Authorized JavaScript origins".
 

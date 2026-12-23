@@ -15,6 +15,7 @@ import {
   type MoveRequestInput,
   type PersonRef,
   type RequestDto,
+  type RequestCodeSummary,
   type RequestPriority,
   type UpdateRequestInput,
   type VersionOnlyInput,
@@ -22,6 +23,7 @@ import {
 import { Types, type ClientSession } from 'mongoose';
 import { withTransaction } from '../db/connect';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
+import { CodeLink } from '../models/github.model';
 import { Project, ProjectMembership } from '../models/project.model';
 import {
   Comment,
@@ -54,6 +56,42 @@ export interface CreateRequestOptions {
   feedbackId?: Types.ObjectId | null;
   /** Runs inside the creating transaction; throwing undoes the whole creation. */
   onCreate?: (request: RequestDoc, session: ClientSession) => Promise<void>;
+}
+
+/** Linked commits and pull requests per request, and how far the code has got. */
+async function codeSummaries(ids: Types.ObjectId[]): Promise<Map<string, RequestCodeSummary>> {
+  if (ids.length === 0) return new Map();
+  const rows = await CodeLink.aggregate<{
+    _id: { requestId: Types.ObjectId; kind: string; state: string };
+    count: number;
+  }>([
+    { $match: { requestId: { $in: ids }, state: { $nin: ['dismissed', 'suggested'] } } },
+    {
+      $group: {
+        _id: { requestId: '$requestId', kind: '$kind', state: '$state' },
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+  const summaries = new Map<string, RequestCodeSummary>();
+  for (const row of rows) {
+    const key = row._id.requestId.toString();
+    const summary = summaries.get(key) ?? { commits: 0, pullRequests: 0, progress: 'none' };
+    if (row._id.kind === 'commit' && row._id.state === 'linked') summary.commits += row.count;
+    if (row._id.kind === 'pull_request') summary.pullRequests += row.count;
+    const rank = { none: 0, working: 1, in_review: 2, merged: 3 } as const;
+    const progress: RequestCodeSummary['progress'] =
+      row._id.kind === 'pull_request' && row._id.state === 'merged'
+        ? 'merged'
+        : row._id.kind === 'pull_request' && row._id.state === 'open'
+          ? 'in_review'
+          : row._id.state === 'removed'
+            ? 'none'
+            : 'working';
+    if (rank[progress] > rank[summary.progress]) summary.progress = progress;
+    summaries.set(key, summary);
+  }
+  return summaries;
 }
 
 export function viewerOf(access: ProjectAccess, userId: string): Viewer {
@@ -118,6 +156,7 @@ export function createRequestService({
       people,
       meetings: new Map(meetings.map((m) => [m.id, { id: m.id, title: m.title, date: m.date }])),
       commentCounts: new Map(counts.map((c) => [c._id.toString(), c.count])),
+      code: await codeSummaries(requests.map((r) => r._id)),
     };
   }
 

@@ -5,6 +5,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import './models';
+import { createGithubWebhookHandler } from './github/webhook';
 import { createAuthMiddleware } from './middleware/auth';
 import { createErrorHandler, notFoundHandler } from './middleware/error';
 import { createRateLimiters } from './middleware/rate-limit';
@@ -56,6 +57,20 @@ export function createApp(deps: AppDeps): Express {
       maxAge: 600,
     }),
   );
+  const limiters = createRateLimiters(env);
+
+  // GitHub webhooks need the exact bytes GitHub signed, so they are read raw, before the JSON parser.
+  app.post(
+    '/api/v1/webhooks/github',
+    limiters.webhook,
+    express.raw({ type: 'application/json', limit: '5mb' }),
+    createGithubWebhookHandler({
+      secret: env.GITHUB_WEBHOOK_SECRET ?? null,
+      queue: deps.queue,
+      logger,
+    }),
+  );
+
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 
@@ -70,7 +85,6 @@ export function createApp(deps: AppDeps): Express {
   });
 
   const services = createServices(deps);
-  const limiters = createRateLimiters(env);
   const auth = createAuthMiddleware({ env, sessions: services.sessions });
   app.use('/api/v1', limiters.global, createApiRouter({ services, env, limiters, auth }));
 

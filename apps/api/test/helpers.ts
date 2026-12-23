@@ -11,6 +11,7 @@ import { ensureIndexes } from '../src/db/connect';
 import { MemoryQueue } from '../src/queue/memory';
 import { createRecordingRealtime, type RecordedEvent } from '../src/realtime/types';
 import type { GoogleProfile, GoogleVerifier } from '../src/services/google-verifier';
+import type { AppDeps } from '../src/services/types';
 
 export const PASSWORD = 'Str0ngPassword!';
 export const API = '/api/v1';
@@ -63,7 +64,11 @@ export interface TestContext {
   realtime: RecordedEvent[];
   google: FakeGoogleVerifier;
   env: Env;
-  buildApp(overrides?: Record<string, string>, googleVerifier?: GoogleVerifier | null): Express;
+  buildApp(
+    overrides?: Record<string, string>,
+    googleVerifier?: GoogleVerifier | null,
+    extra?: Partial<AppDeps>,
+  ): Express;
   close(): Promise<void>;
 }
 
@@ -83,9 +88,16 @@ export async function createTestContext(): Promise<TestContext> {
     realtime: recorder.events,
     google,
     env,
-    buildApp(overrides = {}, googleVerifier = google) {
+    buildApp(overrides = {}, googleVerifier = google, extra = {}) {
       const custom = makeEnv(overrides);
-      return createApp({ env: custom, logger, queue, googleVerifier, realtime: recorder.realtime });
+      return createApp({
+        env: custom,
+        logger,
+        queue,
+        googleVerifier,
+        realtime: recorder.realtime,
+        ...extra,
+      });
     },
     async close() {
       await mongoose.connection.dropDatabase();

@@ -56,9 +56,23 @@ export const processFeedbackJobSchema = z.object({
   feedbackId: z.string().regex(/^[a-f\d]{24}$/i),
 });
 
+const objectId = z.string().regex(/^[a-f\d]{24}$/i);
+
+/** Process one stored GitHub webhook delivery. */
+export const githubWebhookJobSchema = z.object({ deliveryId: z.string().regex(/^[\w-]{1,100}$/) });
+
+/** First connect: import recent commits and pull requests. */
+export const githubImportJobSchema = z.object({ repositoryId: objectId });
+
+/** After downtime: fetch what was missed since the last seen commit. */
+export const githubCatchUpJobSchema = z.object({ repositoryId: objectId });
+
 export const JOB_SCHEMAS = {
   'email.send': sendEmailJobSchema,
   'feedback.process': processFeedbackJobSchema,
+  'github.webhook': githubWebhookJobSchema,
+  'github.import': githubImportJobSchema,
+  'github.catch_up': githubCatchUpJobSchema,
 } as const;
 
 export type JobName = keyof typeof JOB_SCHEMAS;

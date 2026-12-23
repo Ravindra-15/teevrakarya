@@ -1,8 +1,13 @@
+import { githubConfigured } from '../config/github-env';
+import { createCodeAutomation } from '../github/automation';
+import { createGitHubGateway, type GitHubGateway } from '../github/gateway';
 import { createFileStore } from '../intake/storage';
 import { registerWithInvite } from './accounts';
 import { createAuthService } from './auth';
+import { createCodeService } from './code';
 import { createCommentService } from './comments';
 import { createFeedbackService } from './feedback';
+import { createGithubService } from './github';
 import { createGoogleAuthService } from './google';
 import { createHistoryService } from './history';
 import { createInviteService } from './invites';
@@ -17,6 +22,30 @@ import { createSessionService } from './sessions';
 import type { AppDeps } from './types';
 import { createWorkspaceService } from './workspaces';
 
+function gatewayFrom(deps: AppDeps): GitHubGateway | null {
+  if (deps.github !== undefined) return deps.github;
+  const env = deps.env;
+  if (
+    !githubConfigured(env) ||
+    !env.GITHUB_APP_ID ||
+    !env.GITHUB_APP_SLUG ||
+    !env.GITHUB_APP_PRIVATE_KEY ||
+    !env.GITHUB_APP_CLIENT_ID ||
+    !env.GITHUB_APP_CLIENT_SECRET
+  ) {
+    return null;
+  }
+  return createGitHubGateway({
+    GITHUB_APP_ID: env.GITHUB_APP_ID,
+    GITHUB_APP_SLUG: env.GITHUB_APP_SLUG,
+    GITHUB_APP_PRIVATE_KEY: env.GITHUB_APP_PRIVATE_KEY,
+    GITHUB_APP_CLIENT_ID: env.GITHUB_APP_CLIENT_ID,
+    GITHUB_APP_CLIENT_SECRET: env.GITHUB_APP_CLIENT_SECRET,
+    GITHUB_API_URL: env.GITHUB_API_URL,
+    GITHUB_WEB_URL: env.GITHUB_WEB_URL,
+  });
+}
+
 /** Wires the services together. Controllers receive this object; nothing reaches for globals. */
 export function createServices(deps: AppDeps) {
   const { realtime } = deps;
@@ -25,6 +54,8 @@ export function createServices(deps: AppDeps) {
   const notifications = createNotificationService({ ...deps, realtime });
   const store = deps.store ?? createFileStore(deps.env);
   const requests = createRequestService({ realtime, notifications });
+  const gateway = gatewayFrom(deps);
+  const automation = createCodeAutomation({ realtime, notifications, logger: deps.logger });
   return {
     notifier,
     sessions,
@@ -58,6 +89,19 @@ export function createServices(deps: AppDeps) {
     comments: createCommentService({ realtime, notifications }),
     meetings: createMeetingService({ realtime }),
     history: createHistoryService(),
+    github: createGithubService({
+      gateway,
+      queue: deps.queue,
+      realtime,
+      logger: deps.logger,
+      webUrl: deps.env.GITHUB_WEB_URL,
+    }),
+    code: createCodeService({
+      gateway,
+      automation,
+      logger: deps.logger,
+      webUrl: deps.env.GITHUB_WEB_URL,
+    }),
   };
 }
 

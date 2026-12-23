@@ -114,6 +114,12 @@ export const router = createBrowserRouter([
                     }),
                   },
                   {
+                    path: 'code',
+                    lazy: async () => ({
+                      Component: (await import('@/features/code/CodePage')).CodePage,
+                    }),
+                  },
+                  {
                     path: 'feedback',
                     lazy: async () => ({
                       Component: (await import('@/features/feedback/FeedbackPage')).FeedbackPage,
@@ -145,6 +151,13 @@ export const router = createBrowserRouter([
                 path: 'account',
                 lazy: async () => ({
                   Component: (await import('@/features/account/AccountPage')).AccountPage,
+                }),
+              },
+              {
+                path: 'github/callback',
+                lazy: async () => ({
+                  Component: (await import('@/features/code/GithubCallbackPage'))
+                    .GithubCallbackPage,
                 }),
               },
             ],

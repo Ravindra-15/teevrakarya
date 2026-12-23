@@ -2,6 +2,7 @@ import http from 'node:http';
 import type { Logger } from 'pino';
 import { createApp } from './app';
 import type { Env } from './config/env';
+import type { GitHubGateway } from './github/gateway';
 import type { FileStore } from './intake/storage';
 import type { JobQueue } from './queue/types';
 import { startOutboxRelay } from './realtime/outbox';
@@ -19,6 +20,8 @@ export interface ApiServerOptions {
   store?: FileStore;
   /** Forward live events written by a separate worker process (default true). */
   relayWorkerEvents?: boolean;
+  /** GitHub: leave out to build one from the GITHUB_* settings; null turns it off. */
+  github?: GitHubGateway | null;
 }
 
 /**
@@ -45,6 +48,7 @@ export function createApiServer(options: ApiServerOptions) {
     googleVerifier,
     realtime,
     store: options.store,
+    ...(options.github !== undefined ? { github: options.github } : {}),
   });
   const server = http.createServer(app);
   attach(server);

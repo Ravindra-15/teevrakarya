@@ -10,3 +10,4 @@ export * from './notification.model';
 export * from './request.model';
 export * from './feedback.model';
 export * from './realtime-event.model';
+export * from './github.model';

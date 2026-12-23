@@ -2,6 +2,7 @@
  * API and worker in one process. Render's free tier has no background workers,
  * so production runs this; locally the two run separately with `npm run dev`.
  */
+import { scheduleCatchUps } from '@teevrakarya/api/github';
 import { createAiAdapter, createFileStore, createIntakeProcessor } from '@teevrakarya/api/intake';
 import { loadDotEnv } from '@teevrakarya/api/load-dotenv';
 import { createQueue } from '@teevrakarya/api/queue';
@@ -15,6 +16,7 @@ import {
 } from '@teevrakarya/api/server';
 import { createMailer } from './email/mailer';
 import { loadWorkerEnv } from './env';
+import { createWorkerCodeProcessor, gatewayFromEnv } from './code';
 import { registerJobs } from './jobs';
 import { createTesseractReader } from './ocr';
 
@@ -34,7 +36,8 @@ const queue = createQueue({
   concurrency: workerEnv.WORKER_CONCURRENCY,
 });
 const store = createFileStore(apiEnv);
-const api = createApiServer({ env: apiEnv, logger, queue, store });
+const gateway = gatewayFromEnv(apiEnv);
+const api = createApiServer({ env: apiEnv, logger, queue, store, github: gateway });
 const reader = workerEnv.OCR_ENABLED ? createTesseractReader(logger) : null;
 registerJobs(queue, {
   mailer: createMailer(workerEnv, logger),
@@ -47,8 +50,17 @@ registerJobs(queue, {
     realtime: api.realtime,
     logger,
   }),
+  code: createWorkerCodeProcessor({
+    gateway,
+    queue,
+    realtime: api.realtime,
+    logger,
+    webUrl: apiEnv.WEB_URL,
+    githubWebUrl: apiEnv.GITHUB_WEB_URL,
+  }),
 });
 await queue.start();
+if (gateway) await scheduleCatchUps(queue, logger);
 await api.listen(apiEnv.PORT);
 logger.info(
   `API + worker ready on port ${apiEnv.PORT} (queue: ${queue.driver}, email: ${workerEnv.EMAIL_PROVIDER}, AI: ${workerEnv.AI_PROVIDER}, OCR: ${workerEnv.OCR_ENABLED ? 'on' : 'off'}, files: ${apiEnv.FILE_STORAGE})`,

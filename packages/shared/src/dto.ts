@@ -1,4 +1,11 @@
 import type {
+  CodeLinkKind,
+  CodeLinkSource,
+  CodeLinkState,
+  ImportStatus,
+  RepoProgress,
+} from './code';
+import type {
   AiProviderName,
   DraftSource,
   DraftStatus,
@@ -90,6 +97,8 @@ export interface ProjectMemberDto {
   joinedAt: string;
   isYou: boolean;
   canManage: boolean;
+  /** Developers only, for team viewers: repositories they are limited to (empty = all). */
+  repoIds?: string[];
 }
 
 export interface InviteDto {
@@ -164,6 +173,8 @@ export interface RequestDto {
   suggestedPriority: RequestPriority | null;
   /** The feedback this request was created from (opening it still needs access to it). */
   feedbackId: string | null;
+  /** Linked code at a glance (counts only, so clients can see it too). */
+  code: RequestCodeSummary;
   rank: number;
   version: number;
   archivedAt: string | null;
@@ -289,4 +300,110 @@ export interface FeedbackDto extends FeedbackSummaryDto {
     /** Release or delete held-back screenshots. */
     moderate: boolean;
   };
+}
+
+// ---- Code tracking (Phase 5) ----
+
+export interface RequestCodeSummary {
+  commits: number;
+  pullRequests: number;
+  /** The furthest any needed repository has got. */
+  progress: 'none' | 'working' | 'in_review' | 'merged';
+}
+
+export interface GithubInstallationDto {
+  installationId: number;
+  account: string;
+  accountType: 'User' | 'Organization';
+  linkedAt: string;
+  suspended: boolean;
+}
+
+export interface GithubSetupDto {
+  /** false when this server has no GitHub App configured. */
+  configured: boolean;
+  installations: GithubInstallationDto[];
+  /** This person may connect GitHub and repositories (PM, tech lead). */
+  canConnect: boolean;
+}
+
+export interface AvailableRepoDto {
+  installationId: number;
+  githubRepoId: number;
+  fullName: string;
+  private: boolean;
+  defaultBranch: string;
+  htmlUrl: string;
+  /** Already connected here, to another project, or free. */
+  connectedTo: 'this' | 'other' | null;
+}
+
+export interface RepositoryDto {
+  id: string;
+  fullName: string;
+  label: string;
+  htmlUrl: string;
+  private: boolean;
+  techTags: string[];
+  defaultBranch: string;
+  /** Pull requests merged into this branch count as done. */
+  doneBranch: string;
+  connectedAt: string;
+  connectedBy: PersonRef | null;
+  disconnectedAt: string | null;
+  lastEventAt: string | null;
+  importStatus: ImportStatus;
+  importedAt: string | null;
+  importSummary: { commits: number; pullRequests: number; linked: number } | null;
+  can: { manage: boolean };
+}
+
+export interface CommitDto {
+  sha: string;
+  shortSha: string;
+  /** First line of the message. */
+  title: string;
+  authorName: string | null;
+  authorLogin: string | null;
+  committedAt: string;
+  url: string;
+  repository: { id: string; label: string };
+  requestKeys: string[];
+  removed: boolean;
+}
+
+export interface CodeLinkDto {
+  id: string;
+  kind: CodeLinkKind;
+  state: CodeLinkState;
+  source: CodeLinkSource;
+  repository: { id: string; label: string; fullName: string };
+  /** Commit SHA or pull request number. */
+  ref: string;
+  shortRef: string;
+  title: string;
+  url: string;
+  author: string | null;
+  occurredAt: string;
+  linkedBy: PersonRef | null;
+  canUnlink: boolean;
+}
+
+export interface RepoProgressDto {
+  repositoryId: string;
+  label: string;
+  progress: RepoProgress;
+  /** auto: needed because code is linked; yes: a lead added it; no: a lead marked it not needed. */
+  needed: 'auto' | 'yes' | 'no';
+  disconnected: boolean;
+}
+
+export interface RequestCodeDto {
+  progress: RepoProgressDto[];
+  counts: { commits: number; pullRequests: number };
+  /** null for roles that see a summary only (clients). */
+  links: CodeLinkDto[] | null;
+  /** Repositories a lead can add as needed. */
+  repositories: { id: string; label: string }[];
+  can: { link: boolean; setNeeds: boolean };
 }

@@ -19,6 +19,7 @@ import { WorkspaceMembership } from '../models/workspace.model';
 import type { Realtime } from '../realtime/types';
 import type { ProjectAccess } from './access';
 import { peopleById } from './requests';
+import type { Env } from '../config/env';
 import type { AppDeps } from './types';
 
 type Id = Types.ObjectId | string;
@@ -97,7 +98,7 @@ export function createNotificationService({
   queue,
   logger,
   realtime,
-}: Pick<AppDeps, 'env' | 'queue' | 'logger'> & { realtime: Realtime }) {
+}: Pick<AppDeps, 'queue' | 'logger'> & { env: Pick<Env, 'WEB_URL'>; realtime: Realtime }) {
   /** Current roles of these people in the project (workspace owners/admins count as PMs). */
   async function rolesOf(access: ProjectAccess, userIds: Id[]): Promise<Map<string, ProjectRole>> {
     const ids = [...new Set(userIds.map(String))];
@@ -126,12 +127,13 @@ export function createNotificationService({
     type: NotificationType;
     title: string;
     body: string;
-    actor: UserDoc;
+    /** null when the change came from GitHub (a merged pull request), not a person. */
+    actor: UserDoc | null;
     recipients: Id[];
     /** Extra rule for each recipient's role (for example "can read team-only comments"). */
     allow?: (role: ProjectRole) => boolean;
   }): Promise<void> {
-    const actorId = input.actor.id;
+    const actorId = input.actor?.id;
     const candidates = [...new Set(input.recipients.map(String))].filter((id) => id !== actorId);
     if (candidates.length === 0) return;
     const roles = await rolesOf(input.access, candidates);
@@ -158,7 +160,7 @@ export function createNotificationService({
         body: shorten(input.body),
         requestKey: input.request.key,
         url,
-        actorId: input.actor._id,
+        actorId: input.actor?._id ?? null,
       })),
     );
     for (const doc of docs) {
@@ -233,7 +235,7 @@ export function createNotificationService({
     requestMoved: (
       access: ProjectAccess,
       request: RequestDoc,
-      actor: UserDoc,
+      actor: UserDoc | null,
       from: RequestStatus,
       to: RequestStatus,
     ) =>
@@ -256,7 +258,9 @@ export function createNotificationService({
             actor,
             type: 'request.done',
             title: `${request.key} is ready for you to check`,
-            body: `${actor.name} marked “${request.title}” as done. Accept it or reopen it with a note.`,
+            body: actor
+              ? `${actor.name} marked “${request.title}” as done. Accept it or reopen it with a note.`
+              : `The code for “${request.title}” was merged, so it is done. Accept it or reopen it with a note.`,
             recipients: [...(await holders(access, ['client_owner'])), request.createdBy],
           });
         } else if (reopened) {
@@ -266,7 +270,7 @@ export function createNotificationService({
             actor,
             type: 'request.reopened',
             title: `${request.key} was reopened`,
-            body: `${actor.name} reopened “${request.title}”. See the latest comment.`,
+            body: `${actor?.name ?? 'Someone'} reopened “${request.title}”. See the latest comment.`,
             recipients: [...request.assigneeIds, ...(await holders(access, ['project_manager']))],
           });
         } else if (to === 'client_accepted') {
@@ -276,7 +280,7 @@ export function createNotificationService({
             actor,
             type: 'request.accepted',
             title: `${request.key} was accepted`,
-            body: `${actor.name} accepted “${request.title}”.`,
+            body: `${actor?.name ?? 'Someone'} accepted “${request.title}”.`,
             recipients: [...request.assigneeIds, ...(await holders(access, ['project_manager']))],
           });
         }
