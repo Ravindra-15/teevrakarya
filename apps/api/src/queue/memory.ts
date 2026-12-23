@@ -38,7 +38,8 @@ export class MemoryQueue implements JobQueue {
 
   process<N extends JobName>(name: N, handler: JobHandler<N>): void {
     this.handlers.set(name, (payload, attempt, id) =>
-      handler(parseJobPayload(name, payload), { attempt, jobId: id }),
+      // No retries in memory: every run is the last one, so jobs use their fallbacks at once.
+      handler(parseJobPayload(name, payload), { attempt, jobId: id, maxAttempts: 1 }),
     );
   }
 

@@ -51,8 +51,14 @@ export const sendEmailJobSchema = z.discriminatedUnion('template', [
 export type SendEmailJob = z.infer<typeof sendEmailJobSchema>;
 export type EmailTemplate = SendEmailJob['template'];
 
+/** Read the screenshots of one feedback batch and split it into draft requests. */
+export const processFeedbackJobSchema = z.object({
+  feedbackId: z.string().regex(/^[a-f\d]{24}$/i),
+});
+
 export const JOB_SCHEMAS = {
   'email.send': sendEmailJobSchema,
+  'feedback.process': processFeedbackJobSchema,
 } as const;
 
 export type JobName = keyof typeof JOB_SCHEMAS;
@@ -61,5 +67,7 @@ export type JobPayload<N extends JobName> = z.infer<(typeof JOB_SCHEMAS)[N]>;
 export const JOB_NAMES = Object.keys(JOB_SCHEMAS) as JobName[];
 
 export function parseJobPayload<N extends JobName>(name: N, payload: unknown): JobPayload<N> {
-  return JOB_SCHEMAS[name].parse(payload);
+  // TypeScript cannot link JOB_SCHEMAS[name] to N, so the result is cast; the schema did the checking.
+  const schema: z.ZodType = JOB_SCHEMAS[name];
+  return schema.parse(payload) as JobPayload<N>;
 }

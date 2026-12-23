@@ -22,6 +22,14 @@ export const PROJECT_PERMISSIONS = {
   'request.archive': ['project_manager'],
   /** Create and edit meetings (groups of feedback, e.g. "19 Dec demo") */
   'meeting.manage': ['project_manager', 'tech_lead', 'client_owner'],
+  /** Send feedback (notes, screenshots, voice) that AI splits into draft requests */
+  'feedback.submit': ['project_manager', 'tech_lead', 'client_owner', 'client_member'],
+  /** See everyone's feedback, including uploads held back as possible invoices or bank documents */
+  'feedback.viewAll': ['project_manager'],
+  /** See feedback sent by the client side (the client owner confirms client members' requests) */
+  'feedback.viewClient': ['client_owner'],
+  /** Delete anyone's feedback or screenshots, and release a held-back screenshot */
+  'feedback.moderate': ['project_manager'],
   /** Remove other people's comments */
   'comment.moderate': ['project_manager'],
   /** Move cards and link commits (developers: their own assigned work only) */

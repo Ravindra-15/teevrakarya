@@ -50,6 +50,8 @@ export function makeEnv(overrides: Record<string, string> = {}): Env {
     RATE_LIMIT_REFRESH: '100000',
     RATE_LIMIT_EMAIL: '100000',
     RATE_LIMIT_WRITE: '100000',
+    RATE_LIMIT_UPLOAD: '100000',
+    AI_FEEDBACK_PER_HOUR: '1000',
     ...overrides,
   });
 }

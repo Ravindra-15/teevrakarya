@@ -102,6 +102,16 @@ Rules:
   - The person who acted is never notified. Each person sees and marks only their own notifications.
 - **Notification emails:** sent for assignment, confirmation needed, done, reopened and new comments. Everyone can turn them off in Account; in-app notifications stay on. Notifications are deleted after 180 days.
 
+**Feedback intake (decided in Phase 4):**
+- **Who sends feedback:** project managers, tech leads, client owners and client members (the same people who send requests). Developers do not.
+- **Who sees a batch:** its author; project managers see every batch; the client owner also sees batches from the client side. Nobody else (other people get 404).
+- **Drafts:** only the author turns drafts into requests, edits them first, or discards and restores them. The normal request rules then apply, so a client member's request still waits for the client owner. Only a project manager's priority is used as the real priority; anyone else's choice is kept as the request's *suggested priority* for the PM. The author or a project manager can delete a batch or a screenshot (requests already created stay).
+- **Screenshots:** PNG, JPEG or WebP only, checked by their bytes (not the name or label), at most 5 MB each and 6 per batch. Each image is re-saved (EXIF/GPS removed, at most 2400 px, WebP) before it is stored, and shown only through signed links that last about an hour.
+- **Invoices and bank details:** screenshots whose text looks like an invoice, bank details, a card or a PAN/GSTIN are held back: never sent to AI, their text not kept, visible to project managers only (who are notified and can delete or release a false alarm). Card numbers, bank account numbers, IFSC codes and PANs are removed from typed notes before anything is saved.
+- **AI:** off by default. When on (Ollama, Groq or Gemini, all free), it runs only in the worker; its answer is validated with Zod, retried once, and replaced by a plain line-by-line split when unusable. A busy provider makes the job retry later; on the last try the plain split is used. Answers are cached for 30 days. Each project may send 20 batches per hour.
+- **Voice:** the browser's Web Speech API (English (India), Hindi, English (US)); only the text reaches Teevrakarya.
+- **Duplicates:** each draft is compared with the project's open requests the author can see; a close match is shown as "Looks like TK-12" (word overlap now, embeddings in Phase 6).
+
 ---
 
 ## 4. Money and commercial info
@@ -175,6 +185,9 @@ Later (v2): learned time estimates, Slack/Discord notifications, GitLab.
 - Cache results; AI only in background jobs; rate-limit per project.
 - Confidence cutoff for commit matching: below it, suggest nothing; above it, a person confirms.
 - If the free limit is hit, jobs wait and retry; the app keeps working without AI.
+- Providers (Phase 4): `AI_PROVIDER=none|ollama|groq|gemini`; default models `llama3.2`, `llama-3.3-70b-versatile`, `gemini-2.5-flash` (override with `AI_MODEL`). The Gemini key is sent in a header, never in the URL.
+- Prompt safety: feedback is fenced as data and the model is told to ignore instructions inside it; its output can only become drafts that a person checks.
+- OCR: Tesseract.js with the English data bundled in `node_modules` (no download at runtime), one image at a time per worker.
 
 ---
 
@@ -282,7 +295,12 @@ Later phases:
 - `Request` — projectId, key ("TK-12"), title, description, type, priority, status, assigneeIds[], repoIds[] (needed), perRepoStatus, meetingId?, isChange, estimate? (PM/client only), confirmedByClientAt?, acceptedAt?, reopenCount, archivedAt?, version, embedding.
 - `CommitLink` — requestId, repositoryId, sha, message, author, url, prNumber?, state (linked/suggested/removed/closed), score?, linkedBy.
 - `Comment` — requestId, authorId, body, visibility (team/shared), attachments[].
-- `Upload` — projectId, meetingId?, cloudinaryUrl, kind, ocrText?, flaggedSensitive.
+- `Upload` — projectId, workspaceId, feedbackId, uploadedBy, kind ("screenshot"), name, storage (database/cloudinary), storageKey, mimeType, width, height, bytes, ocrStatus, ocrText? (financial details removed; never kept for flagged files), flaggedSensitive, sensitiveReasons[], releasedBy?, deletedAt?. *(Built in Phase 4: the URL is signed per viewer instead of stored.)*
+- `Feedback` *(Phase 4)* — projectId, workspaceId, meetingId?, authorId, authorRole, notes (redacted), redactions, status (queued/processing/ready/failed/cancelled), source (ai/plain), fallbackReason?, aiProvider?, aiModel?, drafts[] (title, description, type, suggested priority, doneWhen[], status pending/created/discarded, requestKey?, duplicateOf?), processedAt?.
+- `StoredFile` *(Phase 4)* — screenshot bytes for the database storage driver.
+- `AiCacheEntry` *(Phase 4)* — key (SHA-256 of prompt version, provider, model and input), drafts; expires after 30 days.
+- `RealtimeEvent` *(Phase 4)* — outbox for live events raised by the worker; the API relays them to Socket.io through a change stream; expires after an hour.
+- `Request` gained `doneWhen[]`, `suggestedPriority?` and `feedbackId?` in Phase 4.
 - `WebhookDelivery` — deliveryId (unique), event, receivedAt, processedAt?.
 - `McpToken` — userId, name, hash, scope, expiresAt, revokedAt?.
 - `Notification` — userId, type, payload, readAt?.

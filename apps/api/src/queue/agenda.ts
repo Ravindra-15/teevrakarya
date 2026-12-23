@@ -2,7 +2,7 @@ import { MongoBackend } from '@agendajs/mongo-backend';
 import { parseJobPayload, type JobName, type JobPayload } from '@teevrakarya/shared';
 import { Agenda, exponential } from 'agenda';
 import type { Logger } from 'pino';
-import { RETRY_POLICY, type JobHandler, type JobQueue } from './types';
+import { MAX_ATTEMPTS, RETRY_POLICY, type JobHandler, type JobQueue } from './types';
 
 /** Queue stored in MongoDB. No Redis needed, so it suits free hosting. */
 export class AgendaQueue implements JobQueue {
@@ -40,6 +40,7 @@ export class AgendaQueue implements JobQueue {
         await handler(payload, {
           jobId: String(job.attrs._id ?? ''),
           attempt: (job.attrs.failCount ?? 0) + 1,
+          maxAttempts: MAX_ATTEMPTS,
         });
       },
       {

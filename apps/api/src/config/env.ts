@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkIntakeEnv, storageEnvShape } from './intake-env';
 
 const booleanString = z
   .enum(['true', 'false', '1', '0'])
@@ -42,12 +43,18 @@ const envSchema = z
     RATE_LIMIT_REFRESH: z.coerce.number().int().positive().default(120),
     RATE_LIMIT_EMAIL: z.coerce.number().int().positive().default(20),
     RATE_LIMIT_WRITE: z.coerce.number().int().positive().default(300),
+    /** Feedback batches with screenshots, per user per hour. */
+    RATE_LIMIT_UPLOAD: z.coerce.number().int().positive().default(30),
+    /** Feedback batches per project per hour: each one may call the AI provider. */
+    AI_FEEDBACK_PER_HOUR: z.coerce.number().int().min(1).max(1_000).default(20),
+    ...storageEnvShape,
   })
   .transform((env) => ({
     ...env,
     COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
   }))
   .superRefine((env, ctx) => {
+    checkIntakeEnv(env, ctx);
     if (env.NODE_ENV !== 'production') return;
     if (!env.COOKIE_SECURE) {
       ctx.addIssue({

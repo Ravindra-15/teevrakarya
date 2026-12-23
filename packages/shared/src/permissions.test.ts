@@ -115,6 +115,26 @@ const MATRIX: { row: string; permission: ProjectPermission; expected: Expect }[]
     permission: 'members.viewContact',
     expected: [true, true, true, false, false],
   },
+  {
+    row: 'Send feedback for AI to split into drafts',
+    permission: 'feedback.submit',
+    expected: [true, true, false, true, true],
+  },
+  {
+    row: 'See everyone’s feedback, including held-back screenshots',
+    permission: 'feedback.viewAll',
+    expected: [true, false, false, false, false],
+  },
+  {
+    row: 'Client owner sees the client side’s feedback',
+    permission: 'feedback.viewClient',
+    expected: [false, false, false, true, false],
+  },
+  {
+    row: 'Delete anyone’s feedback; release held-back screenshots',
+    permission: 'feedback.moderate',
+    expected: [true, false, false, false, false],
+  },
 ];
 
 describe('project permission matrix', () => {
@@ -141,6 +161,7 @@ describe('project permission matrix', () => {
     expect(permissionsFor('client_member')).toEqual([
       'project.view',
       'request.submit',
+      'feedback.submit',
       'progress.viewSummary',
       'members.view',
     ]);

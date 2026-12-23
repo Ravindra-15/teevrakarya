@@ -32,6 +32,9 @@ function request(overrides: Partial<RequestDto>): RequestDto {
     doneAt: null,
     acceptedAt: null,
     reopenCount: 0,
+    doneWhen: [],
+    suggestedPriority: null,
+    feedbackId: null,
     rank: 0,
     version: 0,
     archivedAt: null,
@@ -156,5 +159,37 @@ describe('history sentences', () => {
       'joined the project as client owner',
     );
     expect(describeEvent(event('something.new'))).toBe('something new');
+  });
+});
+
+describe('feedback history entries', () => {
+  const event = (action: string, after: Record<string, unknown>): HistoryEventDto => ({
+    id: 'e',
+    action,
+    actor: null,
+    actorRole: null,
+    via: 'system',
+    targetType: 'feedback',
+    targetLabel: 'Feedback',
+    before: null,
+    after,
+    at: '2026-12-23T00:00:00.000Z',
+  });
+
+  it('describes feedback and screenshot events in plain words', () => {
+    expect(describeEvent(event('feedback.submitted', { screenshots: 2 }))).toBe(
+      'sent feedback with 2 screenshots',
+    );
+    expect(describeEvent(event('feedback.submitted', { screenshots: 0 }))).toBe('sent feedback');
+    expect(describeEvent(event('feedback.processed', { drafts: 1 }))).toBe(
+      'split feedback into 1 draft request',
+    );
+    expect(describeEvent(event('upload.flagged', {}))).toContain('invoice or bank document');
+    expect(
+      describeEvent({
+        ...event('request.created', { title: 'Fix it', fromFeedback: true }),
+        targetLabel: 'TK-9',
+      }),
+    ).toBe('created TK-9 from feedback: “Fix it”');
   });
 });

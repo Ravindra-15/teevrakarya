@@ -15,6 +15,7 @@ import {
   type MoveRequestInput,
   type PersonRef,
   type RequestDto,
+  type RequestPriority,
   type UpdateRequestInput,
   type VersionOnlyInput,
 } from '@teevrakarya/shared';
@@ -46,6 +47,14 @@ const versionConflict = (currentVersion: number) =>
       details: { currentVersion },
     },
   );
+
+export interface CreateRequestOptions {
+  /** The client's or AI's suggestion when the request comes from feedback. */
+  suggestedPriority?: RequestPriority | null;
+  feedbackId?: Types.ObjectId | null;
+  /** Runs inside the creating transaction; throwing undoes the whole creation. */
+  onCreate?: (request: RequestDoc, session: ClientSession) => Promise<void>;
+}
 
 export function viewerOf(access: ProjectAccess, userId: string): Viewer {
   return { userId, role: access.role };
@@ -246,6 +255,7 @@ export function createRequestService({
       user: UserDoc,
       input: CreateRequestInput,
       meta: RequestMeta,
+      options: CreateRequestOptions = {},
     ): Promise<RequestDto> {
       const role = access.role;
       // Developers can create internal tasks only; clients can never create internal tasks.
@@ -297,16 +307,27 @@ export function createRequestService({
           approvedAt: internal ? now : null,
           isPaidChange: input.isPaidChange ?? false,
           estimate: input.estimate ?? null,
+          doneWhen: input.doneWhen ?? [],
+          suggestedPriority: options.suggestedPriority ?? null,
+          feedbackId: options.feedbackId ?? null,
           rank: -now.getTime(),
         });
         await created.save({ session });
+        // Lets callers (feedback drafts) record the link in the same transaction.
+        await options.onCreate?.(created, session);
         await audit(
           access,
           created,
           {
             actorId: user._id,
             action: 'request.created',
-            after: { title: created.title, type: created.type, status: created.status, internal },
+            after: {
+              title: created.title,
+              type: created.type,
+              status: created.status,
+              internal,
+              ...(options.feedbackId ? { fromFeedback: true } : {}),
+            },
             meta,
           },
           session,
@@ -333,7 +354,10 @@ export function createRequestService({
       ensureVersion(request, input.version);
       const role = access.role;
       const editsDetails =
-        input.title !== undefined || input.description !== undefined || input.type !== undefined;
+        input.title !== undefined ||
+        input.description !== undefined ||
+        input.type !== undefined ||
+        input.doneWhen !== undefined;
       const mayEdit = canEditRequest({
         role,
         isCreator: request.createdBy.equals(user._id),
@@ -382,6 +406,9 @@ export function createRequestService({
         after.descriptionChanged = true;
       }
       if (input.type !== undefined) track('type', input.type, request.type);
+      if (input.doneWhen !== undefined) {
+        track('doneWhen', input.doneWhen, [...(request.doneWhen ?? [])]);
+      }
       if (input.priority !== undefined) track('priority', input.priority, request.priority);
       if (input.dueDate !== undefined) track('dueDate', input.dueDate, request.dueDate);
       if (input.assigneeIds !== undefined) {

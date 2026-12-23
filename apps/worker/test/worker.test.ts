@@ -2,13 +2,14 @@ import { mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { MemoryQueue } from '@teevrakarya/api/queue';
-import type { SendEmailJob } from '@teevrakarya/shared';
+import { detectFinancialDocument, type SendEmailJob } from '@teevrakarya/shared';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { createFileMailer, type EmailMessage, type Mailer } from '../src/email/mailer';
 import { escapeHtml, renderEmail } from '../src/email/templates';
 import { parseWorkerEnv } from '../src/env';
 import { registerJobs } from '../src/jobs';
+import { createTesseractReader } from '../src/ocr';
 
 const silent = pino({ level: 'silent' });
 
@@ -81,7 +82,7 @@ describe('email job', () => {
       send: (message) => Promise.resolve(void sent.push(message)),
     };
     const queue = new MemoryQueue();
-    registerJobs(queue, { mailer, logger: silent });
+    registerJobs(queue, { mailer, logger: silent, processFeedback: () => Promise.resolve() });
     await queue.start();
 
     const job: SendEmailJob = {
@@ -127,6 +128,25 @@ describe('email job', () => {
 describe('worker settings', () => {
   const base = { MONGODB_URI: 'mongodb://127.0.0.1:27018/tk' };
 
+  it('keeps AI off and stores files in the database unless configured', () => {
+    const env = parseWorkerEnv(base);
+    expect(env.AI_PROVIDER).toBe('none');
+    expect(env.FILE_STORAGE).toBe('database');
+    expect(env.OCR_ENABLED).toBe(true);
+  });
+
+  it('needs a key for the hosted AI providers and a URL for Cloudinary', () => {
+    expect(() => parseWorkerEnv({ ...base, AI_PROVIDER: 'groq' })).toThrow(/GROQ_API_KEY/);
+    expect(() => parseWorkerEnv({ ...base, AI_PROVIDER: 'gemini' })).toThrow(/GEMINI_API_KEY/);
+    expect(() => parseWorkerEnv({ ...base, FILE_STORAGE: 'cloudinary' })).toThrow(/CLOUDINARY_URL/);
+    expect(() =>
+      parseWorkerEnv({ ...base, FILE_STORAGE: 'cloudinary', CLOUDINARY_URL: 'https://x' }),
+    ).toThrow(/cloudinary:\/\//);
+    expect(
+      parseWorkerEnv({ ...base, AI_PROVIDER: 'groq', GROQ_API_KEY: 'gsk_test' }).AI_PROVIDER,
+    ).toBe('groq');
+  });
+
   it('needs credentials for SMTP and Resend', () => {
     expect(() => parseWorkerEnv({ ...base, EMAIL_PROVIDER: 'smtp' })).toThrow(/SMTP_HOST/);
     expect(() => parseWorkerEnv({ ...base, EMAIL_PROVIDER: 'resend' })).toThrow(/RESEND_API_KEY/);
@@ -148,4 +168,49 @@ describe('worker settings', () => {
       SMTP_PORT: 465,
     });
   });
+});
+
+describe('feedback job', () => {
+  it('passes the feedback id and attempt details to the intake processor', async () => {
+    const calls: unknown[] = [];
+    const queue = new MemoryQueue();
+    registerJobs(queue, {
+      mailer: { name: 'fake', send: () => Promise.resolve() },
+      logger: silent,
+      processFeedback: (feedbackId, meta) => Promise.resolve(void calls.push({ feedbackId, meta })),
+    });
+    await queue.start();
+    await queue.enqueue('feedback.process', { feedbackId: '64b7f0c2a1b2c3d4e5f60718' });
+    await queue.drain();
+    expect(calls).toEqual([
+      { feedbackId: '64b7f0c2a1b2c3d4e5f60718', meta: { attempt: 1, maxAttempts: 1, jobId: '1' } },
+    ]);
+  });
+
+  it('rejects a feedback job without a valid id', async () => {
+    await expect(
+      new MemoryQueue().enqueue('feedback.process', { feedbackId: 'x' }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('screenshot OCR (Tesseract.js with the bundled English data, no network)', () => {
+  const fixture = (name: string) => readFile(path.join(import.meta.dirname, 'fixtures', name));
+
+  it('reads text from a screenshot and spots an invoice', async () => {
+    const reader = createTesseractReader(silent);
+    try {
+      const text = await reader.read(await fixture('screenshot-text.png'));
+      expect(text).toMatch(/Checkout page/i);
+      expect(text).toMatch(/broken on mobile/i);
+      expect(detectFinancialDocument(text).flagged).toBe(false);
+
+      const invoice = await reader.read(await fixture('invoice.png'));
+      const check = detectFinancialDocument(invoice);
+      expect(check.flagged).toBe(true);
+      expect(check.reasons).toEqual(expect.arrayContaining(['invoice', 'bank_details']));
+    } finally {
+      await reader.close();
+    }
+  }, 60_000);
 });

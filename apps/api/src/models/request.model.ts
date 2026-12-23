@@ -43,6 +43,11 @@ export interface IRequest {
   doneAt: Date | null;
   acceptedAt: Date | null;
   reopenCount: number;
+  /** Checks a tester can verify ("done when ..."). */
+  doneWhen: string[];
+  /** Priority suggested by the client or AI when the request came from feedback. */
+  suggestedPriority: RequestPriority | null;
+  feedbackId: Types.ObjectId | null;
   /** Commercial: only the project manager and client owner see these. */
   isPaidChange: boolean;
   estimate: IEstimate | null;
@@ -85,6 +90,9 @@ const requestSchema = new Schema<IRequest>(
     doneAt: { type: Date, default: null },
     acceptedAt: { type: Date, default: null },
     reopenCount: { type: Number, default: 0 },
+    doneWhen: { type: [String], default: [] },
+    suggestedPriority: { type: String, enum: [...REQUEST_PRIORITIES, null], default: null },
+    feedbackId: { type: Schema.Types.ObjectId, ref: 'Feedback', default: null },
     isPaidChange: { type: Boolean, default: false },
     estimate: { type: estimateSchema, default: null },
     rank: { type: Number, required: true },

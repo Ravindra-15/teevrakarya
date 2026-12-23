@@ -44,3 +44,18 @@ services:
         sync: false
       - key: SMTP_PASS
         sync: false
+      # Works without any keys. To keep screenshots out of the 512 MB Atlas M0 database, set
+      # FILE_STORAGE=cloudinary and CLOUDINARY_URL; for AI drafts set AI_PROVIDER=groq (or
+      # gemini) and its key. Both have free tiers that need no card.
+      - key: FILE_STORAGE
+        value: database
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: OCR_ENABLED
+        value: 'true'
+      - key: AI_PROVIDER
+        value: none
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

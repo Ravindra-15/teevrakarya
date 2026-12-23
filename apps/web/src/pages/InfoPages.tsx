@@ -50,8 +50,8 @@ export function PrivacyPage() {
               <strong>Timezone</strong>: to show dates and times correctly for you.
             </li>
             <li>
-              <strong>Work content</strong> (projects, requests, comments, links to commits): to run
-              the service for your team and clients.
+              <strong>Work content</strong> (projects, requests, comments, feedback notes,
+              screenshots, links to commits): to run the service for your team and clients.
             </li>
             <li>
               <strong>Security records</strong> (sign-in times, device, IP address, change history):
@@ -64,9 +64,33 @@ export function PrivacyPage() {
         </Section>
         <Section title="Where it is stored">
           <p>
-            Data is stored in India (MongoDB Atlas, AWS Mumbai region). Uploaded files are stored
-            with Cloudinary.
+            Data is stored in India (MongoDB Atlas, AWS Mumbai region). Screenshots are stored in
+            that database or with Cloudinary, and are only ever shown through short-lived private
+            links.
           </p>
+        </Section>
+        <Section title="Feedback, screenshots and AI">
+          <ul>
+            <li>
+              Screenshots are saved again without their hidden details (such as GPS location), and
+              their text is read on our own servers.
+            </li>
+            <li>
+              If the agency turns on an AI service (the free tiers of Groq or Google Gemini, or
+              Ollama on our own server), your notes and screenshot text are sent to it only to split
+              them into draft requests. Free AI tiers may keep inputs under their own terms.
+            </li>
+            <li>
+              Teevrakarya never stores invoices, payment receipts or bank details. Card numbers,
+              bank account numbers, IFSC codes and PANs are removed from notes before they are saved
+              or sent anywhere. Screenshots that look like invoices or bank documents are never sent
+              to an AI service and are shown only to the project manager, who can delete them.
+            </li>
+            <li>
+              Voice notes are turned into text by your browser (in Chrome, by Google’s speech
+              service). We receive only the text.
+            </li>
+          </ul>
         </Section>
         <Section title="Who can see it">
           <p>

@@ -2,7 +2,9 @@ import http from 'node:http';
 import type { Logger } from 'pino';
 import { createApp } from './app';
 import type { Env } from './config/env';
+import type { FileStore } from './intake/storage';
 import type { JobQueue } from './queue/types';
+import { startOutboxRelay } from './realtime/outbox';
 import { createSocketServer } from './realtime/socket-server';
 import { createGoogleVerifier, type GoogleVerifier } from './services/google-verifier';
 import { createSessionService } from './services/sessions';
@@ -13,6 +15,10 @@ export interface ApiServerOptions {
   queue: JobQueue;
   /** Leave out to build one from GOOGLE_CLIENT_ID; pass null to disable; tests pass a fake. */
   googleVerifier?: GoogleVerifier | null;
+  /** Where screenshots are stored. Leave out to build one from FILE_STORAGE. */
+  store?: FileStore;
+  /** Forward live events written by a separate worker process (default true). */
+  relayWorkerEvents?: boolean;
 }
 
 /**
@@ -38,14 +44,21 @@ export function createApiServer(options: ApiServerOptions) {
     queue: options.queue,
     googleVerifier,
     realtime,
+    store: options.store,
   });
   const server = http.createServer(app);
   attach(server);
+  const stopRelay =
+    options.relayWorkerEvents === false
+      ? () => Promise.resolve()
+      : startOutboxRelay(realtime, options.logger);
 
   return {
     app,
     server,
     io,
+    /** Live updates; a worker in the same process publishes through this directly. */
+    realtime,
     listen(port: number = options.env.PORT, host?: string): Promise<void> {
       return new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -56,8 +69,9 @@ export function createApiServer(options: ApiServerOptions) {
       });
     },
     /** Closes live connections first, then the HTTP server. */
-    close(): Promise<void> {
-      return new Promise((resolve) => {
+    async close(): Promise<void> {
+      await stopRelay();
+      await new Promise<void>((resolve) => {
         void io.close(() => resolve());
       });
     },

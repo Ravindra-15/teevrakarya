@@ -2,7 +2,7 @@
   "name": "@teevrakarya/api",
   "version": "0.1.0",
   "private": true,
-  "description": "Teevrakarya REST API: auth, workspaces, projects, invites and permissions.",
+  "description": "Teevrakarya REST API: auth, workspaces, projects, requests, feedback intake and permissions.",
   "author": "Ravindra Kumar",
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,9 @@
     "./load-dotenv": "./src/config/load-dotenv.ts",
     "./logger": "./src/config/logger.ts",
     "./db": "./src/db/connect.ts",
-    "./queue": "./src/queue/index.ts"
+    "./queue": "./src/queue/index.ts",
+    "./intake-env": "./src/config/intake-env.ts",
+    "./intake": "./src/intake/index.ts"
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/index.ts",
@@ -26,6 +28,7 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
     "@types/supertest": "^7.2.1",
     "mongodb-memory-server-core": "^12.1.0",
     "pino-pretty": "^13.2.0",
@@ -38,6 +41,7 @@
     "@teevrakarya/shared": "^0.1.0",
     "agenda": "^6.2.9",
     "bullmq": "^6.9.0",
+    "cloudinary": "^2.12.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "express": "^5.3.0",
@@ -47,8 +51,10 @@
     "ioredis": "^6.2.0",
     "jose": "^6.3.1",
     "mongoose": "^9.13.6",
+    "multer": "^2.5.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   }

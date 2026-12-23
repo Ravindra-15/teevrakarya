@@ -9,16 +9,19 @@ import { isApiError } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import type { ProjectOutletContext } from './project-context';
 import { useCurrentUser } from '../auth/use-auth';
+import { FEEDBACK_PERMISSIONS } from '../feedback/feedback-text';
 import { OnlineNow } from '../realtime/OnlineNow';
 import { useProjectRoom } from '../realtime/use-project-room';
 import { HISTORY_PERMISSIONS } from '../requests/history-text';
 import { useProject } from './queries';
 
-const TABS = [
-  { to: '', label: 'Overview', end: true, history: false },
-  { to: 'board', label: 'Board', end: false, history: false },
-  { to: 'members', label: 'People', end: false, history: false },
-  { to: 'history', label: 'History', end: false, history: true },
+/** Tabs with `permissions` show only to roles holding at least one of them. */
+const TABS: { to: string; label: string; end: boolean; permissions?: readonly string[] }[] = [
+  { to: '', label: 'Overview', end: true },
+  { to: 'board', label: 'Board', end: false },
+  { to: 'feedback', label: 'Feedback', end: false, permissions: FEEDBACK_PERMISSIONS },
+  { to: 'members', label: 'People', end: false },
+  { to: 'history', label: 'History', end: false, permissions: HISTORY_PERMISSIONS },
 ];
 
 export function ProjectLayout() {
@@ -83,9 +86,9 @@ export function ProjectLayout() {
         <ul className="flex gap-1">
           {TABS.filter(
             (tab) =>
-              !tab.history ||
-              HISTORY_PERMISSIONS.some((permission) =>
-                project.data.permissions.includes(permission),
+              !tab.permissions ||
+              tab.permissions.some((permission) =>
+                (project.data.permissions as string[]).includes(permission),
               ),
           ).map((tab) => (
             <li key={tab.label}>

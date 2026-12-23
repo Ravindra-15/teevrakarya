@@ -1,7 +1,7 @@
 import { parseJobPayload, type JobName, type JobPayload } from '@teevrakarya/shared';
 import { Queue, Worker } from 'bullmq';
 import type { Logger } from 'pino';
-import { RETRY_POLICY, type JobHandler, type JobQueue } from './types';
+import { MAX_ATTEMPTS, RETRY_POLICY, type JobHandler, type JobQueue } from './types';
 
 const QUEUE_NAME = 'teevrakarya';
 
@@ -22,7 +22,7 @@ export class BullMqQueue implements JobQueue {
     this.queue = new Queue(QUEUE_NAME, {
       connection: this.connection(),
       defaultJobOptions: {
-        attempts: RETRY_POLICY.maxRetries + 1,
+        attempts: MAX_ATTEMPTS,
         backoff: { type: 'exponential', delay: RETRY_POLICY.baseDelayMs },
         removeOnComplete: { count: 1000 },
         removeOnFail: { count: 5000 },
@@ -42,7 +42,7 @@ export class BullMqQueue implements JobQueue {
 
   process<N extends JobName>(name: N, handler: JobHandler<N>): void {
     this.handlers.set(name, (payload, attempt, id) =>
-      handler(parseJobPayload(name, payload), { attempt, jobId: id }),
+      handler(parseJobPayload(name, payload), { attempt, jobId: id, maxAttempts: MAX_ATTEMPTS }),
     );
   }
 

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Env } from '../config/env';
 import { createAuthController } from '../controllers/auth.controller';
+import { createFeedbackController } from '../controllers/feedback.controller';
 import { createInvitesController } from '../controllers/invites.controller';
 import { createMeController } from '../controllers/me.controller';
 import { createNotificationsController } from '../controllers/notifications.controller';
@@ -12,6 +13,7 @@ import type { createAuthMiddleware } from '../middleware/auth';
 import { requireCsrfHeader } from '../middleware/csrf';
 import { loadProjectAccess, requirePermission } from '../middleware/project-access';
 import type { RateLimiters } from '../middleware/rate-limit';
+import { acceptScreenshots } from '../middleware/uploads';
 import type { Services } from '../services';
 
 interface RouterDeps {
@@ -34,6 +36,7 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   const invites = createInvitesController({ services, auth: authController });
   const work = createRequestsController({ services });
   const notifications = createNotificationsController({ services });
+  const feedback = createFeedbackController({ services });
 
   const router = Router();
 
@@ -167,9 +170,62 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
     ),
     work.history,
   );
+
+  // ---- Feedback intake (who sees which batch is decided in the service) ----
+  scoped.get(
+    '/feedback',
+    requirePermission('feedback.submit', 'feedback.viewAll', 'feedback.viewClient'),
+    feedback.list,
+  );
+  // Permission and rate limit run before the upload is read, so nobody else can make us buffer it.
+  scoped.post(
+    '/feedback',
+    requirePermission('feedback.submit'),
+    limiters.upload,
+    acceptScreenshots,
+    feedback.submit,
+  );
+  scoped.get('/feedback/:feedbackId', requirePermission('project.view'), feedback.get);
+  scoped.delete(
+    '/feedback/:feedbackId',
+    requirePermission('project.view'),
+    limiters.write,
+    feedback.remove,
+  );
+  scoped.post(
+    '/feedback/:feedbackId/drafts/:draftId/create',
+    requirePermission('feedback.submit'),
+    limiters.write,
+    feedback.createFromDraft,
+  );
+  scoped.post(
+    '/feedback/:feedbackId/drafts/:draftId/discard',
+    requirePermission('feedback.submit'),
+    feedback.discardDraft,
+  );
+  scoped.post(
+    '/feedback/:feedbackId/drafts/:draftId/restore',
+    requirePermission('feedback.submit'),
+    feedback.restoreDraft,
+  );
+  scoped.delete(
+    '/feedback/:feedbackId/uploads/:uploadId',
+    requirePermission('project.view'),
+    limiters.write,
+    feedback.deleteUpload,
+  );
+  scoped.post(
+    '/feedback/:feedbackId/uploads/:uploadId/release',
+    requirePermission('feedback.moderate'),
+    feedback.releaseUpload,
+  );
+
   projectsRouter.use('/:projectId', scoped);
 
   router.use('/projects', requireAuth, projectsRouter);
+
+  // ---- Screenshot files: signed, short-lived links (checked in the service) ----
+  router.get('/files/:uploadId', feedback.readFile);
 
   // ---- Notifications (always the caller's own) ----
   const notificationsRouter = Router();

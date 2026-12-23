@@ -1,6 +1,15 @@
+import type {
+  AiProviderName,
+  DraftSource,
+  DraftStatus,
+  FallbackReason,
+  FeedbackStatus,
+  OcrStatus,
+} from './intake';
 import type { BudgetStatus, ProjectPermission } from './permissions';
 import type { CommentVisibility, RequestPriority, RequestStatus, RequestType } from './requests';
 import type { ProjectRole, WorkspaceRole } from './roles';
+import type { SensitiveReason } from './sensitive';
 
 /** Response shapes the API sends. Dates are ISO strings (UTC). */
 
@@ -149,6 +158,12 @@ export interface RequestDto {
   doneAt: string | null;
   acceptedAt: string | null;
   reopenCount: number;
+  /** Checks a tester can verify ("done when ..."). */
+  doneWhen: string[];
+  /** Priority suggested by the client or AI when the request came from feedback. */
+  suggestedPriority: RequestPriority | null;
+  /** The feedback this request was created from (opening it still needs access to it). */
+  feedbackId: string | null;
   rank: number;
   version: number;
   archivedAt: string | null;
@@ -207,4 +222,71 @@ export interface HistoryPage {
   nextBefore: string | null;
   /** Which slice of history this role sees. */
   scope: 'all' | 'code_and_own' | 'own' | 'client';
+}
+
+export interface FeedbackDraftDto {
+  id: string;
+  title: string;
+  description: string;
+  type: RequestType;
+  /** Suggested priority; only a project manager's choice becomes the request's priority. */
+  priority: RequestPriority;
+  doneWhen: string[];
+  status: DraftStatus;
+  /** Set once the draft became a request. */
+  requestKey: string | null;
+  /** An existing request that looks the same (only ones the author can see). */
+  duplicateOf: { key: string; title: string } | null;
+}
+
+export interface FeedbackUploadDto {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  bytes: number;
+  /** Short-lived signed link to the image. */
+  url: string;
+  ocrStatus: OcrStatus;
+  /** Project managers only: the file looked like an invoice or bank document. */
+  held: boolean;
+  heldReasons: SensitiveReason[];
+}
+
+export interface FeedbackSummaryDto {
+  id: string;
+  projectId: string;
+  author: PersonRef | null;
+  authorRole: ProjectRole;
+  meeting: { id: string; title: string; date: string } | null;
+  status: FeedbackStatus;
+  /** The start of the notes. */
+  excerpt: string;
+  /** Screenshots this viewer can see. */
+  uploadCount: number;
+  draftCounts: Record<DraftStatus, number>;
+  createdAt: string;
+  processedAt: string | null;
+}
+
+export interface FeedbackDto extends FeedbackSummaryDto {
+  notes: string;
+  /** Card numbers, bank account numbers, IFSC codes or PANs removed from the notes. */
+  redactions: number;
+  source: DraftSource | null;
+  fallbackReason: FallbackReason | null;
+  aiProvider: AiProviderName | null;
+  uploads: FeedbackUploadDto[];
+  /** Screenshots held back for the project manager (not shown to this viewer). */
+  heldBackCount: number;
+  drafts: FeedbackDraftDto[];
+  can: {
+    /** Turn drafts into requests (the author only). */
+    convert: boolean;
+    /** The project manager's choice of priority is used as is. */
+    setPriority: boolean;
+    delete: boolean;
+    /** Release or delete held-back screenshots. */
+    moderate: boolean;
+  };
 }

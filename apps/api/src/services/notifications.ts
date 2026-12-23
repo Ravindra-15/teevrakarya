@@ -27,6 +27,67 @@ const shorten = (text: string, max = 160) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 /**
+ * Everyone holding one of these roles in the project (workspace owners and admins count as
+ * project managers). Also used by background jobs.
+ */
+export async function projectRoleHolders(
+  project: { _id: Types.ObjectId; workspaceId: Types.ObjectId },
+  roles: ProjectRole[],
+): Promise<string[]> {
+  const members = await ProjectMembership.find({ projectId: project._id, role: { $in: roles } });
+  const ids = members.map((m) => m.userId.toString());
+  if (roles.includes('project_manager')) {
+    const admins = await WorkspaceMembership.find({
+      workspaceId: project.workspaceId,
+      role: { $in: ['owner', 'admin'] },
+    });
+    ids.push(...admins.map((a) => a.userId.toString()));
+  }
+  return [...new Set(ids)];
+}
+
+/**
+ * In-app notifications that are not about one request (for example "your feedback is ready").
+ * Callers decide the recipients; the people must still be active accounts.
+ */
+export async function notifyInApp(
+  realtime: Realtime,
+  input: {
+    project: { _id: Types.ObjectId; workspaceId: Types.ObjectId };
+    userIds: string[];
+    type: NotificationType;
+    title: string;
+    body: string;
+    url: string;
+    actorId?: Types.ObjectId | null;
+  },
+): Promise<void> {
+  const ids = [...new Set(input.userIds)];
+  if (ids.length === 0) return;
+  const users = await User.find({ _id: { $in: ids }, deletedAt: null }).select('_id');
+  if (users.length === 0) return;
+  const docs = await Notification.insertMany(
+    users.map((user) => ({
+      userId: user._id,
+      projectId: input.project._id,
+      workspaceId: input.project.workspaceId,
+      type: input.type,
+      title: input.title,
+      body: shorten(input.body),
+      requestKey: null,
+      url: input.url,
+      actorId: input.actorId ?? null,
+    })),
+  );
+  for (const doc of docs) {
+    realtime.toUser(doc.userId.toString(), 'notification.created', {
+      notificationId: doc.id,
+      title: doc.title,
+    });
+  }
+}
+
+/**
  * Who hears about what. Every recipient is checked against their current role, so
  * internal tasks and team-only comments never notify clients. Failures are logged and never
  * break the action that triggered them.
@@ -56,22 +117,8 @@ export function createNotificationService({
     return roles;
   }
 
-  /** Everyone holding one of these roles in the project. */
-  async function holders(access: ProjectAccess, roles: ProjectRole[]): Promise<string[]> {
-    const members = await ProjectMembership.find({
-      projectId: access.project._id,
-      role: { $in: roles },
-    });
-    const ids = members.map((m) => m.userId.toString());
-    if (roles.includes('project_manager')) {
-      const admins = await WorkspaceMembership.find({
-        workspaceId: access.project.workspaceId,
-        role: { $in: ['owner', 'admin'] },
-      });
-      ids.push(...admins.map((a) => a.userId.toString()));
-    }
-    return ids;
-  }
+  const holders = (access: ProjectAccess, roles: ProjectRole[]) =>
+    projectRoleHolders(access.project, roles);
 
   async function deliver(input: {
     access: ProjectAccess;

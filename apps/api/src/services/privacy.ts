@@ -4,6 +4,7 @@ import { badRequest, conflict } from '../lib/errors';
 import { verifyPassword } from '../lib/password';
 import { EmailToken } from '../models/email-token.model';
 import { AuditEvent } from '../models/events.model';
+import { Feedback, Upload } from '../models/feedback.model';
 import { Invite } from '../models/invite.model';
 import { Project, ProjectMembership } from '../models/project.model';
 import { RefreshToken, Session } from '../models/session.model';
@@ -18,14 +19,25 @@ import type { RequestMeta } from './types';
 export function createPrivacyService({ sessions }: { sessions: SessionService }) {
   return {
     async exportData(user: UserDoc) {
-      const [workspaceMemberships, projectMemberships, userSessions, invitesSent, activity] =
-        await Promise.all([
-          WorkspaceMembership.find({ userId: user._id }),
-          ProjectMembership.find({ userId: user._id }),
-          Session.find({ userId: user._id }).sort({ createdAt: -1 }),
-          Invite.find({ invitedBy: user._id }).sort({ createdAt: -1 }),
-          AuditEvent.find({ actorId: user._id }).sort({ at: -1 }).limit(1000),
-        ]);
+      const [
+        workspaceMemberships,
+        projectMemberships,
+        userSessions,
+        invitesSent,
+        activity,
+        feedback,
+        uploads,
+      ] = await Promise.all([
+        WorkspaceMembership.find({ userId: user._id }),
+        ProjectMembership.find({ userId: user._id }),
+        Session.find({ userId: user._id }).sort({ createdAt: -1 }),
+        Invite.find({ invitedBy: user._id }).sort({ createdAt: -1 }),
+        AuditEvent.find({ actorId: user._id }).sort({ at: -1 }).limit(1000),
+        Feedback.find({ authorId: user._id }).sort({ createdAt: -1 }).limit(500),
+        Upload.find({ uploadedBy: user._id, deletedAt: null }).select(
+          'feedbackId name bytes createdAt',
+        ),
+      ]);
       const workspaces = await Workspace.find({
         _id: {
           $in: [
@@ -39,6 +51,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
           $in: [
             ...projectMemberships.map((m) => m.projectId),
             ...invitesSent.map((i) => i.projectId),
+            ...feedback.map((f) => f.projectId),
           ],
         },
       });
@@ -80,6 +93,19 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
               : i.expiresAt <= new Date()
                 ? 'expired'
                 : 'pending',
+        })),
+        feedback: feedback.map((f) => ({
+          project: projectName.get(f.projectId.toString()) ?? 'Unknown',
+          sentAt: f.createdAt.toISOString(),
+          notes: f.notes,
+          screenshots: uploads
+            .filter((u) => u.feedbackId.equals(f._id))
+            .map((u) => ({ name: u.name, bytes: u.bytes, uploadedAt: u.createdAt.toISOString() })),
+          drafts: f.drafts.map((d) => ({
+            title: d.title,
+            status: d.status,
+            request: d.requestKey,
+          })),
         })),
         activity: activity.map((event) => ({
           action: event.action,

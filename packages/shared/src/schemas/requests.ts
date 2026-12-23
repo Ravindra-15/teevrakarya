@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidDateOnly } from '../format';
+import { MAX_DONE_WHEN, MAX_DONE_WHEN_ITEM } from '../intake';
 import {
   COMMENT_VISIBILITIES,
   REQUEST_KEY_PATTERN,
@@ -17,16 +18,27 @@ export const dateOnlySchema = z
 
 export const requestKeySchema = z.string().regex(REQUEST_KEY_PATTERN, { error: 'Not found' });
 
-const titleSchema = z
+export const requestTitleSchema = z
   .string({ error: 'Add a short title' })
   .trim()
   .min(3, { error: 'Use at least 3 characters' })
   .max(140, { error: 'Keep the title under 140 characters' });
 
-const descriptionSchema = z
+export const requestDescriptionSchema = z
   .string()
   .trim()
   .max(10_000, { error: 'Keep the description under 10,000 characters' });
+
+/** "Done when" checks on a request: short lines a tester can verify. */
+export const doneWhenSchema = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1, { error: 'Write a check or remove it' })
+      .max(MAX_DONE_WHEN_ITEM, { error: `Keep each check under ${MAX_DONE_WHEN_ITEM} characters` }),
+  )
+  .max(MAX_DONE_WHEN, { error: `Up to ${MAX_DONE_WHEN} checks` });
 
 /** Estimate on a change request: hours, an INR amount, or both. Commercial data. */
 export const estimateSchema = z
@@ -41,9 +53,10 @@ export const estimateSchema = z
 const versionSchema = z.number({ error: 'Refresh and try again' }).int().min(0);
 
 export const createRequestSchema = z.object({
-  title: titleSchema,
-  description: descriptionSchema.optional(),
+  title: requestTitleSchema,
+  description: requestDescriptionSchema.optional(),
   type: z.enum(REQUEST_TYPES, { error: 'Choose a type' }),
+  doneWhen: doneWhenSchema.optional(),
   priority: z.enum(REQUEST_PRIORITIES).optional(),
   /** Team-only task (not visible to clients). Developers can only create these. */
   internal: z.boolean().optional(),
@@ -58,9 +71,10 @@ export type CreateRequestInput = z.infer<typeof createRequestSchema>;
 export const updateRequestSchema = z
   .object({
     version: versionSchema,
-    title: titleSchema.optional(),
-    description: descriptionSchema.optional(),
+    title: requestTitleSchema.optional(),
+    description: requestDescriptionSchema.optional(),
     type: z.enum(REQUEST_TYPES).optional(),
+    doneWhen: doneWhenSchema.optional(),
     priority: z.enum(REQUEST_PRIORITIES).optional(),
     assigneeIds: z.array(objectIdSchema).max(10, { error: 'Up to 10 people' }).optional(),
     dueDate: dateOnlySchema.nullable().optional(),

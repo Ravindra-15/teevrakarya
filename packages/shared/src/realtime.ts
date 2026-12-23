@@ -15,6 +15,10 @@ export interface RequestEvent extends ProjectEvent {
   key: string;
 }
 
+export interface FeedbackEvent extends ProjectEvent {
+  feedbackId: string;
+}
+
 export interface PresenceEvent extends ProjectEvent {
   people: PersonRef[];
 }
@@ -30,6 +34,8 @@ export interface ServerToClientEvents {
   'request.changed': (event: RequestEvent) => void;
   'comment.changed': (event: RequestEvent) => void;
   'meeting.changed': (event: ProjectEvent) => void;
+  /** A feedback batch changed (processed, draft created, screenshot removed). */
+  'feedback.changed': (event: FeedbackEvent) => void;
   'members.changed': (event: ProjectEvent) => void;
   'project.changed': (event: ProjectEvent) => void;
   /** Your access to this project ended (for example you were removed). */
@@ -53,6 +59,10 @@ export const NOTIFICATION_TYPES = [
   'request.reopened',
   'request.accepted',
   'comment.added',
+  /** Your feedback was read and split into drafts. */
+  'feedback.ready',
+  /** Project managers: a screenshot looked like an invoice or bank document. */
+  'feedback.held_upload',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -73,7 +83,7 @@ export interface NotificationDto {
   projectId: string;
   projectName: string;
   requestKey: string | null;
-  /** In-app path to open, e.g. /app/projects/:id/board?request=TK-12 */
+  /** In-app path to open, e.g. /app/projects/:id/board?request=TK-12 or a feedback page */
   url: string;
   actor: PersonRef | null;
   readAt: string | null;

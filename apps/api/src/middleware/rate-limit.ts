@@ -43,6 +43,8 @@ export function createRateLimiters(env: Env) {
     email: limiter(ONE_HOUR, env.RATE_LIMIT_EMAIL, userOrIp),
     /** Creating requests, moving cards and posting comments, per user. */
     write: limiter(FIFTEEN_MINUTES, env.RATE_LIMIT_WRITE, userOrIp),
+    /** Sending feedback with screenshots, per user. */
+    upload: limiter(ONE_HOUR, env.RATE_LIMIT_UPLOAD, userOrIp),
   };
 }
 

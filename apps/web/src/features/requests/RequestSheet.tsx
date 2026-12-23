@@ -8,6 +8,7 @@ import {
   TEAM_ROLES,
   formatDateOnly,
   formatINR,
+  isClientRole,
   type ProjectDto,
   type RequestDto,
   type RequestPriority,
@@ -20,14 +21,18 @@ import {
   ArchiveRestore,
   CheckCheck,
   Loader2,
+  MessageSquareText,
   Pencil,
   RotateCcw,
   ThumbsUp,
   UserPlus,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { DoneWhenEditor, DoneWhenList } from '@/components/common/DoneWhen';
+import { cleanDoneWhen } from '@/components/common/done-when';
 import { NativeSelect } from '@/components/common/NativeSelect';
 import { ErrorState } from '@/components/common/States';
 import { Badge } from '@/components/ui/badge';
@@ -51,6 +56,7 @@ import {
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { useCurrentUser } from '@/features/auth/use-auth';
 import { useProjectMembers } from '@/features/projects/queries';
 import { useFormatters } from '@/hooks/use-formatters';
 import { isApiError } from '@/lib/errors';
@@ -170,6 +176,12 @@ function RequestDetail({
   const showCommercial = 'estimate' in request;
   const canChangeMeeting = request.can.edit || request.can.assign;
   const isClient = project.role === 'client_owner' || project.role === 'client_member';
+  const user = useCurrentUser();
+  // The feedback page checks access again; the link is shown only to people who can open it.
+  const canOpenFeedback =
+    project.permissions.includes('feedback.viewAll') ||
+    request.createdBy?.id === user.id ||
+    (project.permissions.includes('feedback.viewClient') && isClientRole(request.createdByRole));
 
   return (
     <div className="flex flex-col">
@@ -258,9 +270,9 @@ function RequestDetail({
               request={request}
               saving={update.isPending}
               onCancel={() => setEditingText(false)}
-              onSave={(title, description) =>
+              onSave={(title, description, doneWhen) =>
                 update.mutate(
-                  { key: request.key, version: request.version, title, description },
+                  { key: request.key, version: request.version, title, description, doneWhen },
                   { onSuccess: () => setEditingText(false) },
                 )
               }
@@ -278,6 +290,15 @@ function RequestDetail({
               <p className="text-sm wrap-break-word whitespace-pre-wrap text-muted-foreground">
                 {request.description || 'No description.'}
               </p>
+              <DoneWhenList items={request.doneWhen} />
+              {canOpenFeedback && request.feedbackId ? (
+                <Link
+                  to={`/app/projects/${project.id}/feedback/${request.feedbackId}`}
+                  className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  <MessageSquareText className="size-4" aria-hidden="true" /> Created from feedback
+                </Link>
+              ) : null}
             </>
           )}
         </section>
@@ -316,6 +337,23 @@ function RequestDetail({
             ) : (
               <PriorityBadge priority={request.priority} />
             )}
+            {request.suggestedPriority && request.suggestedPriority !== request.priority ? (
+              <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                Suggested: {REQUEST_PRIORITY_LABELS[request.suggestedPriority]}
+                {request.can.setPriority ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      request.suggestedPriority &&
+                      save({ priority: request.suggestedPriority }, 'Priority updated.')
+                    }
+                  >
+                    Use it
+                  </Button>
+                ) : null}
+              </p>
+            ) : null}
           </Row>
           <Row label="Assignees">
             <div className="flex flex-wrap items-center gap-2">
@@ -477,18 +515,19 @@ function TextEditor({
 }: {
   request: RequestDto;
   saving: boolean;
-  onSave: (title: string, description: string) => void;
+  onSave: (title: string, description: string, doneWhen: string[]) => void;
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState(request.title);
   const [description, setDescription] = useState(request.description);
+  const [doneWhen, setDoneWhen] = useState(request.doneWhen);
   const valid = title.trim().length >= 3;
   return (
     <form
       className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) onSave(title.trim(), description.trim());
+        if (valid) onSave(title.trim(), description.trim(), cleanDoneWhen(doneWhen));
       }}
     >
       <label className="grid gap-1.5 text-sm font-medium">
@@ -510,6 +549,7 @@ function TextEditor({
           maxLength={10000}
         />
       </label>
+      <DoneWhenEditor id={`done-${request.id}`} value={doneWhen} onChange={setDoneWhen} />
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={saving || !valid}>
           {saving ? <Loader2 className="animate-spin" /> : null}

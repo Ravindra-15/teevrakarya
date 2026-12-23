@@ -1,6 +1,8 @@
+import { createFileStore } from '../intake/storage';
 import { registerWithInvite } from './accounts';
 import { createAuthService } from './auth';
 import { createCommentService } from './comments';
+import { createFeedbackService } from './feedback';
 import { createGoogleAuthService } from './google';
 import { createHistoryService } from './history';
 import { createInviteService } from './invites';
@@ -21,6 +23,8 @@ export function createServices(deps: AppDeps) {
   const notifier = createNotifier(deps);
   const sessions = createSessionService({ env: deps.env, realtime });
   const notifications = createNotificationService({ ...deps, realtime });
+  const store = deps.store ?? createFileStore(deps.env);
+  const requests = createRequestService({ realtime, notifications });
   return {
     notifier,
     sessions,
@@ -42,7 +46,15 @@ export function createServices(deps: AppDeps) {
     workspaces: createWorkspaceService({ realtime }),
     projects: createProjectService({ realtime }),
     privacy: createPrivacyService({ sessions }),
-    requests: createRequestService({ realtime, notifications }),
+    requests,
+    feedback: createFeedbackService({
+      env: deps.env,
+      queue: deps.queue,
+      store,
+      realtime,
+      requests,
+      logger: deps.logger,
+    }),
     comments: createCommentService({ realtime, notifications }),
     meetings: createMeetingService({ realtime }),
     history: createHistoryService(),

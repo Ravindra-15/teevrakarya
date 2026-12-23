@@ -114,6 +114,19 @@ export const router = createBrowserRouter([
                     }),
                   },
                   {
+                    path: 'feedback',
+                    lazy: async () => ({
+                      Component: (await import('@/features/feedback/FeedbackPage')).FeedbackPage,
+                    }),
+                  },
+                  {
+                    path: 'feedback/:feedbackId',
+                    lazy: async () => ({
+                      Component: (await import('@/features/feedback/FeedbackReviewPage'))
+                        .FeedbackReviewPage,
+                    }),
+                  },
+                  {
                     path: 'history',
                     lazy: async () => ({
                       Component: (await import('@/features/requests/HistoryPage')).HistoryPage,

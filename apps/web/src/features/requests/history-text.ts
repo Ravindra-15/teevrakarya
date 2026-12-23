@@ -29,7 +29,11 @@ const FIELD_NAMES: Record<string, string> = {
   name: 'name',
   description: 'description',
   budgetStatus: 'budget status',
+  doneWhen: 'done-when checks',
 };
+
+const count = (value: unknown, one: string, many: string) =>
+  typeof value === 'number' ? `${value} ${value === 1 ? one : many}` : many;
 
 /** A plain sentence for a history entry, without the actor ("moved TK-3 from Approved to In progress"). */
 export function describeEvent(event: HistoryEventDto): string {
@@ -38,7 +42,7 @@ export function describeEvent(event: HistoryEventDto): string {
   const before = event.before ?? {};
   switch (event.action) {
     case 'request.created':
-      return `created ${label}${typeof after.title === 'string' ? `: “${after.title}”` : ''}`;
+      return `created ${label}${after.fromFeedback ? ' from feedback' : ''}${typeof after.title === 'string' ? `: “${after.title}”` : ''}`;
     case 'request.updated': {
       const fields = Object.keys(after)
         .map((key) => FIELD_NAMES[key])
@@ -91,6 +95,20 @@ export function describeEvent(event: HistoryEventDto): string {
       return `removed a member (${roleLabel(before.role)})`;
     case 'project.member_left':
       return 'left the project';
+    case 'feedback.submitted':
+      return typeof after.screenshots === 'number' && after.screenshots > 0
+        ? `sent feedback with ${count(after.screenshots, 'screenshot', 'screenshots')}`
+        : 'sent feedback';
+    case 'feedback.processed':
+      return `split feedback into ${count(after.drafts, 'draft request', 'draft requests')}`;
+    case 'feedback.deleted':
+      return 'deleted feedback';
+    case 'upload.flagged':
+      return 'held back a screenshot that looked like an invoice or bank document';
+    case 'upload.released':
+      return 'released a held-back screenshot';
+    case 'upload.deleted':
+      return 'deleted a screenshot';
     default:
       return event.action.replace(/[._]/g, ' ');
   }

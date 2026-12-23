@@ -66,3 +66,18 @@ test('the board works on a phone: columns scroll inside the board and cards open
   expect(box?.width).toBeGreaterThanOrEqual(355);
   await owner.context.close();
 });
+
+test('sending feedback and checking drafts works on a phone', async ({ browser }) => {
+  const { owner, projectId } = await agencyWithProject(browser, 'Pocket Feedback');
+  const page = owner.page;
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`/app/projects/${projectId}/feedback`);
+  await expect(page.getByRole('heading', { name: 'Send feedback' })).toBeVisible();
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+  await page.getByLabel('Notes').fill('- Make the menu bigger\n- Add a call button');
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await expect(page.getByRole('heading', { name: /^Drafts/ })).toBeVisible({ timeout: 30_000 });
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  await owner.context.close();
+});

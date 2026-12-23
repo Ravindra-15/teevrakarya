@@ -14,8 +14,9 @@ Built for agencies in India; their clients and team members can join from anywhe
 | 1. Foundation | Monorepo, auth (email + Google), India rules, roles, workspaces, projects, invites, queue | **Done** |
 | 2. Requests and board | Requests (TK-n), Kanban with drag and drop, comments, team-only notes, meetings, history | **Done** |
 | 3. Live updates and notifications | Socket.io rooms, presence, in-app + email notifications | **Done** |
-| 4. AI intake | Uploads, OCR, AI adapter, Zod-checked extraction, client confirmation | Next |
-| 5–8 | GitHub tracking, AI matching, client portal + 3D map, MCP server | Planned |
+| 4. AI intake | Notes, voice and screenshots → OCR → AI (or plain) drafts → author checks each | **Done** |
+| 5. GitHub tracking | Multi-repo connect, signed webhooks, TK-n commit linking, per-repo progress | Next |
+| 6–8 | AI matching, client portal + 3D map, MCP server | Planned |
 
 ### What works today
 
@@ -45,6 +46,12 @@ Built for agencies in India; their clients and team members can join from anywhe
   - People removed from a project lose live access instantly.
   - Each project shows who else is viewing it.
 - **Notifications:** an in-app bell, plus optional emails for assignments, confirmations, finished or reopened work and comments, all filtered by role.
+- **Feedback intake:**
+  - Clients and leads paste notes, speak them (browser voice input in English or Hindi) or drop and paste screenshots, grouped by meeting.
+  - The worker reads screenshot text with Tesseract.js (bundled English data, no network). An AI adapter (Ollama locally, or the Groq or Gemini free tiers) splits everything into draft requests with a title, type, suggested priority and "done when" checks. Off by default: a line-by-line splitter takes over whenever AI is off, busy or returns something invalid.
+  - The author edits, creates, discards or restores each draft. Likely duplicates of existing requests are flagged. Created requests follow the normal rules, so a client member's request still needs the client owner's confirmation.
+  - Uploads are checked by their real bytes and re-saved without metadata (no GPS location), then served only through signed links that expire.
+  - Screenshots that look like invoices or bank documents are held back: never sent to AI, visible to the project manager only. Card, account, IFSC and PAN numbers are removed from notes.
 - **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
 
 ## Architecture
@@ -54,8 +61,12 @@ flowchart LR
   Browser["Web app<br/>React + Vite"] -- "/api (same origin)" --> API["API<br/>Express + Zod"]
   API --> DB[("MongoDB<br/>Atlas Mumbai")]
   API -- "enqueue jobs" --> Q{{"Queue<br/>Agenda (MongoDB) or BullMQ (Redis)"}}
-  Q --> Worker["Worker<br/>emails, later AI + GitHub"]
+  Q --> Worker["Worker<br/>emails · OCR · AI drafts"]
   Worker --> Mail["SMTP / Resend"]
+  Worker -. "optional" .-> AI["Ollama / Groq / Gemini"]
+  Worker -- "live events via MongoDB outbox" --> DB
+  API -- "change stream → Socket.io" --> Browser
+  API --> Files[("Screenshots<br/>MongoDB or Cloudinary")]
   Shared["packages/shared<br/>schemas · roles · permission map"] -.-> Browser
   Shared -.-> API
   Shared -.-> Worker
@@ -65,7 +76,7 @@ flowchart LR
 apps/
   web/      React 19, Vite, Tailwind v4, shadcn/ui, TanStack Query, React Hook Form + Zod
   api/      Express 5: routes → controllers → services → models (Mongoose); queue drivers
-  worker/   Job handlers (email templates and providers); combined API+worker entry for free hosting
+  worker/   Job handlers (email, OCR, feedback intake); combined API+worker entry for free hosting
   mcp/      Placeholder; the MCP server comes in Phase 8
 packages/
   shared/   Zod schemas, DTO types, roles, the permission map, phone/INR/date helpers
@@ -79,6 +90,8 @@ Key design choices:
 - **Allow-list serializers.** Responses are built field by field, so password hashes or commercial data can never leak by accident.
 - **Transactions** for multi-document writes, such as creating a user, their workspace and the owner membership. That's why the local database runs as a single-node replica set.
 - **Same-origin API.** Vite in development and a Vercel rewrite in production keep the refresh cookie first-party (`SameSite=Strict`). A custom header adds a second CSRF guard.
+- **AI never trusted.** Every model reply is parsed and validated with Zod, retried once, cached, and falls back to plain drafts. A person always checks a draft before it becomes a request.
+- **Worker → browser live updates.** The worker writes events to a MongoDB outbox; the API relays them to Socket.io with a change stream, so a screenshot read in another process still updates the screen.
 
 ## Run it locally
 
@@ -103,11 +116,19 @@ Open http://localhost:5173.
 | `npm run lint` | ESLint (type-aware, React hooks and React Compiler rules), no warnings allowed |
 | `npm run typecheck` | TypeScript `strict` for every package |
 | `npm test` | Unit and API tests (Vitest, Supertest, in-memory MongoDB replica set) |
-| `npm run test:e2e` | Playwright: full sign-up → verify → project → invite → client joins flow, plus phone layout checks |
+| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), and phone layouts |
 | `npm run build` | Production builds of web, API and worker |
 | `npm run check` | Lint + typecheck + tests |
 
 To run the queue on Redis instead of MongoDB, run `docker compose up -d redis` and set `QUEUE_DRIVER=bullmq`.
+
+**AI drafts (optional, all free).** Feedback works without AI (each point of the notes becomes a draft). To try AI:
+
+- **Ollama (local, private):** install [Ollama](https://ollama.com), run `ollama pull llama3.2`, then set `AI_PROVIDER=ollama`.
+- **Groq free tier:** create a key at console.groq.com, then set `AI_PROVIDER=groq` and `GROQ_API_KEY`.
+- **Gemini free tier:** create a key at aistudio.google.com, then set `AI_PROVIDER=gemini` and `GEMINI_API_KEY`.
+
+Screenshots are stored in MongoDB by default. To use Cloudinary's free tier, set `FILE_STORAGE=cloudinary` and `CLOUDINARY_URL`.
 
 ## Security
 
@@ -119,6 +140,10 @@ Each item below is enforced on the server and covered by tests:
 - **HTTP hardening:** Helmet headers, a CORS allow-list, rate limits on auth, email-sending and global routes, and `Cache-Control: no-store` on API responses.
 - **Errors:** clients get generic messages with a request ID. Stack traces stay in the server logs, and secrets are redacted from logs.
 - **Invites:** single-use, 7-day expiry, bound to the invited email. A forwarded link is rejected and logged.
+- **Uploads:** permission and rate limit run before the upload is read. Images only (PNG, JPEG, WebP), recognised by their bytes, at most 5 MB × 6. Each image is decoded with a pixel limit (no decompression bombs) and re-encoded, which drops EXIF/GPS data and defuses polyglot files. Files never touch the API's disk and are served only through HMAC-signed links that expire, with `nosniff` and a sandboxing CSP. A link issued before a file was held back stops working.
+- **Financial documents:** screenshot text is checked for invoices, bank details, card numbers (Luhn) and PAN/GSTIN. Matches are held back for the project manager and never sent to AI; typed notes lose card, account, IFSC and PAN numbers before they are saved.
+- **AI:** runs only in background jobs, with a per-project hourly limit and a cache. Feedback is fenced as data in the prompt, and output is validated and capped. The Gemini key travels in a header, never in a URL.
+- **Background jobs re-check access:** a feedback job whose author lost access is cancelled instead of processed.
 - **Logs:** the audit and security logs are append-only at the application level. In production, also give the database user insert-only rights on them.
 
 ## Deploy (free tiers)

@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createIntakeProcessor, createDatabaseStore } from '@teevrakarya/api/intake';
 import { createQueue } from '@teevrakarya/api/queue';
 import {
   connectDb,
@@ -18,6 +19,7 @@ import {
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { createFileMailer } from './email/mailer';
 import { registerJobs } from './jobs';
+import { createTesseractReader } from './ocr';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const outbox = path.join(repoRoot, '.data', 'e2e-outbox');
@@ -59,6 +61,8 @@ const env = parseEnv({
   RATE_LIMIT_REFRESH: '100000',
   RATE_LIMIT_EMAIL: '100000',
   RATE_LIMIT_WRITE: '100000',
+  RATE_LIMIT_UPLOAD: '100000',
+  AI_FEEDBACK_PER_HOUR: '1000',
 });
 const logger = createLogger({ NODE_ENV: 'production', LOG_LEVEL: 'warn' }, 'e2e');
 
@@ -70,16 +74,29 @@ const queue = createQueue({
   redisUrl: env.REDIS_URL,
   logger,
 });
-registerJobs(queue, { mailer: createFileMailer(outbox), logger });
+const store = createDatabaseStore();
+const api = createApiServer({ env, logger, queue, googleVerifier: null, store });
+// Real OCR with the bundled English data; AI stays off, so drafts come from the plain splitter.
+const reader = createTesseractReader(logger);
+registerJobs(queue, {
+  mailer: createFileMailer(outbox),
+  logger,
+  processFeedback: createIntakeProcessor({
+    store,
+    reader,
+    ai: null,
+    realtime: api.realtime,
+    logger,
+  }),
+});
 await queue.start();
-
-const api = createApiServer({ env, logger, queue, googleVerifier: null });
 await api.listen(port, '127.0.0.1');
 console.log(`E2E backend ready on http://127.0.0.1:${port} (outbox: ${outbox})`);
 
 async function shutdown() {
   await api.close();
   await queue.close();
+  await reader.close();
   await disconnectDb();
   await replSet.stop();
   process.exit(0);

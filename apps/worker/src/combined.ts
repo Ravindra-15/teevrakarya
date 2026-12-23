@@ -2,6 +2,7 @@
  * API and worker in one process. Render's free tier has no background workers,
  * so production runs this; locally the two run separately with `npm run dev`.
  */
+import { createAiAdapter, createFileStore, createIntakeProcessor } from '@teevrakarya/api/intake';
 import { loadDotEnv } from '@teevrakarya/api/load-dotenv';
 import { createQueue } from '@teevrakarya/api/queue';
 import {
@@ -15,6 +16,7 @@ import {
 import { createMailer } from './email/mailer';
 import { loadWorkerEnv } from './env';
 import { registerJobs } from './jobs';
+import { createTesseractReader } from './ocr';
 
 loadDotEnv();
 const apiEnv = loadEnv();
@@ -31,13 +33,25 @@ const queue = createQueue({
   logger,
   concurrency: workerEnv.WORKER_CONCURRENCY,
 });
-registerJobs(queue, { mailer: createMailer(workerEnv, logger), logger });
+const store = createFileStore(apiEnv);
+const api = createApiServer({ env: apiEnv, logger, queue, store });
+const reader = workerEnv.OCR_ENABLED ? createTesseractReader(logger) : null;
+registerJobs(queue, {
+  mailer: createMailer(workerEnv, logger),
+  logger,
+  // Same process as the API: live updates go straight to Socket.io.
+  processFeedback: createIntakeProcessor({
+    store,
+    reader,
+    ai: createAiAdapter(workerEnv),
+    realtime: api.realtime,
+    logger,
+  }),
+});
 await queue.start();
-
-const api = createApiServer({ env: apiEnv, logger, queue });
 await api.listen(apiEnv.PORT);
 logger.info(
-  `API + worker ready on port ${apiEnv.PORT} (queue: ${queue.driver}, email: ${workerEnv.EMAIL_PROVIDER})`,
+  `API + worker ready on port ${apiEnv.PORT} (queue: ${queue.driver}, email: ${workerEnv.EMAIL_PROVIDER}, AI: ${workerEnv.AI_PROVIDER}, OCR: ${workerEnv.OCR_ENABLED ? 'on' : 'off'}, files: ${apiEnv.FILE_STORAGE})`,
 );
 
 let stopping = false;
@@ -47,6 +61,7 @@ async function shutdown(signal: string) {
   logger.info(`${signal} received, shutting down`);
   await api.close();
   await queue.close();
+  await reader?.close();
   await disconnectDb();
   process.exit(0);
 }
