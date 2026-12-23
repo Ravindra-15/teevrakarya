@@ -41,6 +41,8 @@ export function createRateLimiters(env: Env) {
     refresh: limiter(FIFTEEN_MINUTES, env.RATE_LIMIT_REFRESH),
     /** Anything that sends an email (invites, verification resends). */
     email: limiter(ONE_HOUR, env.RATE_LIMIT_EMAIL, userOrIp),
+    /** Creating requests, moving cards and posting comments, per user. */
+    write: limiter(FIFTEEN_MINUTES, env.RATE_LIMIT_WRITE, userOrIp),
   };
 }
 

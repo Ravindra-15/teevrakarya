@@ -101,10 +101,22 @@ export const router = createBrowserRouter([
                     }),
                   },
                   {
+                    path: 'board',
+                    lazy: async () => ({
+                      Component: (await import('@/features/requests/BoardPage')).BoardPage,
+                    }),
+                  },
+                  {
                     path: 'members',
                     lazy: async () => ({
                       Component: (await import('@/features/projects/ProjectMembersPage'))
                         .ProjectMembersPage,
+                    }),
+                  },
+                  {
+                    path: 'history',
+                    lazy: async () => ({
+                      Component: (await import('@/features/requests/HistoryPage')).HistoryPage,
                     }),
                   },
                 ],

@@ -41,6 +41,7 @@ const envSchema = z
     RATE_LIMIT_AUTH: z.coerce.number().int().positive().default(20),
     RATE_LIMIT_REFRESH: z.coerce.number().int().positive().default(120),
     RATE_LIMIT_EMAIL: z.coerce.number().int().positive().default(20),
+    RATE_LIMIT_WRITE: z.coerce.number().int().positive().default(300),
   })
   .transform((env) => ({
     ...env,

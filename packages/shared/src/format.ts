@@ -106,6 +106,42 @@ export function listTimeZones(): string[] {
   return [DEFAULT_TIMEZONE, ...unique.sort()];
 }
 
+/** True for real calendar dates written as YYYY-MM-DD (rejects 2026-02-30). */
+export function isValidDateOnly(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/**
+ * Due dates and meeting dates are calendar dates, not moments in time,
+ * so they are shown as written in every timezone: "2026-12-25" → "25 Dec 2026".
+ */
+export function formatDateOnly(value: string): string {
+  if (!isValidDateOnly(value)) return value;
+  const [year, month, day] = value.split('-');
+  return `${day ?? ''} ${MONTHS[Number(month) - 1] ?? ''} ${year ?? ''}`;
+}
+
+/** Today's date (YYYY-MM-DD) in a timezone. */
+export function todayInTimeZone(timeZone = DEFAULT_TIMEZONE, now: Date = new Date()): string {
+  const { year, month, day } = zonedParts(now, normalizeTimeZone(timeZone));
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** A due date is overdue once its day has passed in the viewer's timezone. */
+export function isOverdue(
+  dueDate: string,
+  timeZone = DEFAULT_TIMEZONE,
+  now: Date = new Date(),
+): boolean {
+  return isValidDateOnly(dueDate) && dueDate < todayInTimeZone(timeZone, now);
+}
+
 /** "r•••@gmail.com" so an invite page can say where the invite went without exposing the address. */
 export function maskEmail(email: string): string {
   const [local = '', domain = ''] = email.split('@');

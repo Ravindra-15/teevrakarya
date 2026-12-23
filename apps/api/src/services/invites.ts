@@ -89,6 +89,7 @@ export async function acceptInviteForUser(
     {
       actorId: user._id,
       action: 'invite.accepted',
+      actorRole: invite.role,
       targetType: 'invite',
       targetId: invite._id,
       projectId: project._id,
@@ -182,6 +183,7 @@ export function createInviteService({ notifier }: { notifier: Notifier }) {
       await recordAudit({
         actorId: actor._id,
         action: 'invite.created',
+        actorRole: access.role,
         targetType: 'invite',
         targetId: invite._id,
         projectId: access.project._id,
@@ -230,6 +232,7 @@ export function createInviteService({ notifier }: { notifier: Notifier }) {
       await recordAudit({
         actorId: actor._id,
         action: 'invite.resent',
+        actorRole: access.role,
         targetType: 'invite',
         targetId: invite._id,
         projectId: access.project._id,
@@ -255,6 +258,7 @@ export function createInviteService({ notifier }: { notifier: Notifier }) {
       await recordAudit({
         actorId,
         action: 'invite.revoked',
+        actorRole: access.role,
         targetType: 'invite',
         targetId: invite._id,
         projectId: access.project._id,

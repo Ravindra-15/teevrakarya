@@ -8,11 +8,14 @@ import { usePageTitle } from '@/hooks/use-page-title';
 import { isApiError } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import type { ProjectOutletContext } from './project-context';
+import { HISTORY_PERMISSIONS } from '../requests/history-text';
 import { useProject } from './queries';
 
 const TABS = [
-  { to: '', label: 'Overview', end: true },
-  { to: 'members', label: 'People', end: false },
+  { to: '', label: 'Overview', end: true, history: false },
+  { to: 'board', label: 'Board', end: false, history: false },
+  { to: 'members', label: 'People', end: false, history: false },
+  { to: 'history', label: 'History', end: false, history: true },
 ];
 
 export function ProjectLayout() {
@@ -70,7 +73,13 @@ export function ProjectLayout() {
         className="-mx-4 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0"
       >
         <ul className="flex gap-1">
-          {TABS.map((tab) => (
+          {TABS.filter(
+            (tab) =>
+              !tab.history ||
+              HISTORY_PERMISSIONS.some((permission) =>
+                project.data.permissions.includes(permission),
+              ),
+          ).map((tab) => (
             <li key={tab.label}>
               <NavLink
                 to={tab.to}

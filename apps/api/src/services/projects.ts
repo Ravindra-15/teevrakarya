@@ -120,6 +120,7 @@ export function createProjectService() {
         await recordAudit({
           actorId: userId,
           action: 'project.updated',
+          actorRole: access.role,
           targetType: 'project',
           targetId: project._id,
           projectId: project._id,
@@ -222,6 +223,7 @@ export function createProjectService() {
           {
             actorId,
             action: 'project.member_role_changed',
+            actorRole: access.role,
             targetType: 'user',
             targetId: membership.userId,
             projectId: access.project._id,
@@ -252,6 +254,7 @@ export function createProjectService() {
       await recordAudit({
         actorId,
         action: leaving ? 'project.member_left' : 'project.member_removed',
+        actorRole: access.role,
         targetType: 'user',
         targetId: membership.userId,
         projectId: access.project._id,

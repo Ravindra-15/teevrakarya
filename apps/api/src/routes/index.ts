@@ -4,10 +4,12 @@ import { createAuthController } from '../controllers/auth.controller';
 import { createInvitesController } from '../controllers/invites.controller';
 import { createMeController } from '../controllers/me.controller';
 import { createProjectsController } from '../controllers/projects.controller';
+import { createRequestsController } from '../controllers/requests.controller';
 import { createWorkspacesController } from '../controllers/workspaces.controller';
 import { isDbConnected } from '../db/connect';
 import type { createAuthMiddleware } from '../middleware/auth';
 import { requireCsrfHeader } from '../middleware/csrf';
+import { loadProjectAccess, requirePermission } from '../middleware/project-access';
 import type { RateLimiters } from '../middleware/rate-limit';
 import type { Services } from '../services';
 
@@ -29,6 +31,7 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   const workspaces = createWorkspacesController({ services });
   const projects = createProjectsController({ services });
   const invites = createInvitesController({ services, auth: authController });
+  const work = createRequestsController({ services });
 
   const router = Router();
 
@@ -106,6 +109,64 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
     projects.resendInvite,
   );
   projectsRouter.delete('/:projectId/invites/:inviteId', projects.revokeInvite);
+
+  // ---- Requests, comments, meetings and history (project loaded once, permissions declared per route) ----
+  const scoped = Router({ mergeParams: true });
+  scoped.use(loadProjectAccess);
+  scoped.get('/requests', requirePermission('project.view'), work.list);
+  scoped.post(
+    '/requests',
+    requirePermission('request.submit', 'request.createInternal'),
+    limiters.write,
+    work.create,
+  );
+  scoped.get('/requests/:key', requirePermission('project.view'), work.get);
+  scoped.patch('/requests/:key', requirePermission('project.view'), limiters.write, work.update);
+  scoped.post(
+    '/requests/:key/move',
+    requirePermission(
+      'request.move',
+      'request.moveAssigned',
+      'request.approveScope',
+      'work.acceptOrReopen',
+    ),
+    limiters.write,
+    work.move,
+  );
+  scoped.post('/requests/:key/confirm', requirePermission('request.confirm'), work.confirm);
+  scoped.post('/requests/:key/archive', requirePermission('request.archive'), work.archive);
+  scoped.get('/requests/:key/comments', requirePermission('project.view'), work.listComments);
+  scoped.post(
+    '/requests/:key/comments',
+    requirePermission('project.view'),
+    limiters.write,
+    work.createComment,
+  );
+  scoped.patch(
+    '/requests/:key/comments/:commentId',
+    requirePermission('project.view'),
+    work.updateComment,
+  );
+  scoped.delete(
+    '/requests/:key/comments/:commentId',
+    requirePermission('project.view'),
+    work.deleteComment,
+  );
+  scoped.get('/meetings', requirePermission('project.view'), work.listMeetings);
+  scoped.post('/meetings', requirePermission('meeting.manage'), work.createMeeting);
+  scoped.patch('/meetings/:meetingId', requirePermission('meeting.manage'), work.updateMeeting);
+  scoped.get(
+    '/history',
+    requirePermission(
+      'history.viewAll',
+      'history.viewCodeEvents',
+      'history.viewOwnActions',
+      'history.viewClientActions',
+    ),
+    work.history,
+  );
+  projectsRouter.use('/:projectId', scoped);
+
   router.use('/projects', requireAuth, projectsRouter);
 
   // ---- Invite links (the token is the secret) ----

@@ -11,7 +11,12 @@ export interface AuditEntry {
   targetId?: Id | null;
   workspaceId?: Id | null;
   projectId?: Id | null;
-  /** Never put secrets (hashes, tokens) in before/after. */
+  /** The actor's project role, for project events. */
+  actorRole?: string | null;
+  /** True for events about internal tasks or team-only comments. Clients never see these. */
+  teamOnly?: boolean;
+  targetLabel?: string | null;
+  /** Never put secrets (hashes, tokens) or private text in before/after. */
   before?: Record<string, unknown> | null;
   after?: Record<string, unknown> | null;
   meta: RequestMeta;
@@ -21,10 +26,13 @@ export interface AuditEntry {
 export async function recordAudit(entry: AuditEntry, session?: ClientSession): Promise<void> {
   await new AuditEvent({
     actorId: entry.actorId ?? null,
+    actorRole: entry.actorRole ?? null,
+    teamOnly: entry.teamOnly ?? false,
     via: entry.meta.via,
     action: entry.action,
     targetType: entry.targetType,
     targetId: entry.targetId ? String(entry.targetId) : null,
+    targetLabel: entry.targetLabel ?? null,
     workspaceId: entry.workspaceId ?? null,
     projectId: entry.projectId ?? null,
     before: entry.before ?? null,

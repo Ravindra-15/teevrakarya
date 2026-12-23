@@ -15,6 +15,15 @@ export const PROJECT_PERMISSIONS = {
   'request.approveScope': ['project_manager'],
   'request.setPriority': ['project_manager'],
   'request.confirm': ['client_owner'],
+  /** Edit any request's details; assign people and due dates (others edit only their own new requests) */
+  'request.editAny': ['project_manager', 'tech_lead'],
+  'request.assign': ['project_manager', 'tech_lead'],
+  /** Requests are archived, never deleted */
+  'request.archive': ['project_manager'],
+  /** Create and edit meetings (groups of feedback, e.g. "19 Dec demo") */
+  'meeting.manage': ['project_manager', 'tech_lead', 'client_owner'],
+  /** Remove other people's comments */
+  'comment.moderate': ['project_manager'],
   /** Move cards and link commits (developers: their own assigned work only) */
   'request.move': ['project_manager', 'tech_lead'],
   'request.moveAssigned': ['developer'],

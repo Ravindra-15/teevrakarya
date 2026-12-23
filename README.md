@@ -12,8 +12,9 @@ Built for agencies in India; their clients and team members can join from anywhe
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1. Foundation | Monorepo, auth (email + Google), India rules, roles, workspaces, projects, invites, queue | **Done** |
-| 2. Requests and board | Request model, Kanban, comments, audit log UI | Next |
-| 3–8 | Live updates, AI intake, GitHub tracking, AI matching, client portal + 3D map, MCP server | Planned |
+| 2. Requests and board | Requests (TK-n), Kanban with drag and drop, comments, team-only notes, meetings, history | **Done** |
+| 3. Live updates and notifications | Socket.io rooms, presence, in-app + email notifications | Next |
+| 4–8 | AI intake, GitHub tracking, AI matching, client portal + 3D map, MCP server | Planned |
 
 ### What works today
 
@@ -32,6 +33,12 @@ Built for agencies in India; their clients and team members can join from anywhe
   - download your data
   - delete your account (personal data is wiped; history stays as "Deleted user")
   - an append-only audit log and security (breach) log
+- **Requests and board:**
+  - Requests are numbered `TK-1`, `TK-2`… with no duplicates even under concurrent creation.
+  - Six columns from *Requested* to *Client accepted*. Drag and drop works with mouse, touch and keyboard, and each card also has a "Move to…" menu. There's a list view and filters.
+  - Card rules are enforced on the server: the PM approves after the client owner confirms; developers move only their own assigned work; only the client owner accepts or reopens (reopening needs a reason).
+  - Edit conflicts return 409 instead of silently overwriting. Requests are archived, never deleted.
+- **Comments and history:** each comment is shared or team-only, and clients never receive team-only ones. Meetings group feedback. The History tab shows each role only its slice of the audit log.
 - **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
 
 ## Architecture

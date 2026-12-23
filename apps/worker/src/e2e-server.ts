@@ -58,6 +58,7 @@ const env = parseEnv({
   RATE_LIMIT_AUTH: '100000',
   RATE_LIMIT_REFRESH: '100000',
   RATE_LIMIT_EMAIL: '100000',
+  RATE_LIMIT_WRITE: '100000',
 });
 const logger = createLogger({ NODE_ENV: 'production', LOG_LEVEL: 'warn' }, 'e2e');
 

@@ -4,13 +4,12 @@ import {
   BUDGET_STATUS_LABELS,
   PROJECT_ROLE_DESCRIPTIONS,
   can,
-  isClientRole,
   projectDescriptionSchema,
   projectNameSchema,
   type BudgetStatus,
   type ProjectDto,
 } from '@teevrakarya/shared';
-import { Check, Inbox, Loader2, Pencil, Users } from 'lucide-react';
+import { Check, Loader2, Pencil, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router';
@@ -18,7 +17,6 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { BudgetBadge, RoleBadge } from '@/components/common/Badges';
 import { Field } from '@/components/common/Field';
-import { EmptyState } from '@/components/common/States';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -41,6 +39,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useFormatters } from '@/hooks/use-formatters';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { PERMISSION_LABELS } from '@/lib/permission-labels';
+import { RequestSummary } from '../requests/RequestSummary';
 import { useProjectContext } from './project-context';
 import { useUpdateProject } from './queries';
 
@@ -48,7 +47,6 @@ export function ProjectOverviewPage() {
   const { project } = useProjectContext();
   const { date } = useFormatters();
   const [editing, setEditing] = useState(false);
-  const client = isClientRole(project.role);
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -61,15 +59,7 @@ export function ProjectOverviewPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <EmptyState
-              icon={Inbox}
-              title="No requests yet"
-              description={
-                client
-                  ? 'Your feedback will show up here as requests you can follow from start to finish.'
-                  : 'Client feedback will turn into requests here, with the commits that deliver them.'
-              }
-            />
+            <RequestSummary project={project} />
           </CardContent>
         </Card>
 

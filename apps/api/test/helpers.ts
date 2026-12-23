@@ -48,6 +48,7 @@ export function makeEnv(overrides: Record<string, string> = {}): Env {
     RATE_LIMIT_AUTH: '100000',
     RATE_LIMIT_REFRESH: '100000',
     RATE_LIMIT_EMAIL: '100000',
+    RATE_LIMIT_WRITE: '100000',
     ...overrides,
   });
 }

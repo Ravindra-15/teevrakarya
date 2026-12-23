@@ -25,10 +25,16 @@ export interface IAuditEvent {
   workspaceId: Types.ObjectId | null;
   projectId: Types.ObjectId | null;
   actorId: Types.ObjectId | null;
+  /** The actor's project role at the time, so history can show "client actions" to client owners. */
+  actorRole: string | null;
+  /** About an internal task or a team-only comment: never shown to clients. */
+  teamOnly: boolean;
   via: AuditVia;
   action: string;
   targetType: string;
   targetId: string | null;
+  /** Human label such as "TK-12". */
+  targetLabel: string | null;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   ip: string | null;
@@ -39,10 +45,13 @@ const auditEventSchema = new Schema<IAuditEvent>({
   workspaceId: { type: Schema.Types.ObjectId, ref: 'Workspace', default: null },
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', default: null },
   actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  actorRole: { type: String, default: null },
+  teamOnly: { type: Boolean, default: false },
   via: { type: String, enum: ['web', 'mcp', 'webhook', 'system'], required: true },
   action: { type: String, required: true },
   targetType: { type: String, required: true },
   targetId: { type: String, default: null },
+  targetLabel: { type: String, default: null },
   before: { type: Schema.Types.Mixed, default: null },
   after: { type: Schema.Types.Mixed, default: null },
   ip: { type: String, default: null },

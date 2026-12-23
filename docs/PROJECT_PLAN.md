@@ -64,6 +64,29 @@ Rules:
 - Budget status and estimates: the project manager edits them; the client owner can see them but not edit them.
 - Member lists: everyone in a project sees names and roles; only team roles see email addresses.
 
+**Request rules (decided in Phase 2):**
+- **Approval:** a new request starts in *Requested*. Requests from a client member wait for the client owner to confirm them. Requests from the client owner or the team count as confirmed. Only the project manager approves (*Requested → Approved*), and can send an approved request back.
+- **Moving work:** PMs and tech leads move any approved card between *Approved, In progress, In review* and *Done*. Developers move only cards assigned to them.
+- **Accepting and reopening:** only the client owner accepts (*Done → Client accepted*) or reopens (*Done/Client accepted → In progress*). Reopening needs a reason, which is posted as a shared comment, and is counted.
+- **Internal tasks:** created by the team (developers can create only these). They start in *Approved* and skip client acceptance. Clients never see them, their comments, or their history.
+- **Editing:**
+  - PMs and tech leads edit any request.
+  - The creator edits their request while it is still *Requested*, and their own internal tasks at any time.
+  - The client owner edits client requests while they are still *Requested*.
+  - Only the PM sets priority. PMs and tech leads assign people (team members only) and due dates.
+- **Commercial:** only the PM sets the paid-change flag and the estimate (hours and/or ₹). The client owner sees them. Tech leads and developers see only "Approved change". Client members see nothing.
+- **Archiving:** requests are archived by the PM, never deleted, and can be restored.
+- **Comments:** each comment is *shared* (everyone who can see the request) or *team-only* (team roles). Authors edit and remove their own comments; the PM can remove any (the text is erased). Comment text never goes into the audit log.
+- **Meetings:** PMs, tech leads and client owners create and edit them; everyone sees them.
+- **History:**
+  - PM: everything.
+  - Tech lead: code events and their own actions.
+  - Developer: their own actions.
+  - Client owner: client actions (never internal or team-only events).
+  - Client member: none.
+  - Commercial values are removed for roles without commercial access.
+- **Edit conflicts:** every change names the version it started from. A stale save gets 409 "changed by someone else".
+
 ---
 
 ## 4. Money and commercial info
