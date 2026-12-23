@@ -40,6 +40,11 @@ let accessToken: string | null = null;
 type SessionListener = (session: AuthResponse | null) => void;
 const listeners = new Set<SessionListener>();
 
+/** For the live connection (Socket.io), which sends the token in its handshake. */
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
 }

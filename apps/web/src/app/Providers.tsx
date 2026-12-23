@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import { useTheme } from '@/components/theme/use-theme';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AuthProvider } from '@/features/auth/AuthProvider';
+import { RealtimeProvider } from '@/features/realtime/RealtimeProvider';
 import { createQueryClient } from '@/lib/query-client';
 
 function ThemedToaster() {
@@ -23,10 +24,12 @@ export function Providers({ children }: { children: ReactNode }) {
         <MotionConfig reducedMotion="user">
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
-              <TooltipProvider delayDuration={300}>
-                {children}
-                <ThemedToaster />
-              </TooltipProvider>
+              <RealtimeProvider>
+                <TooltipProvider delayDuration={300}>
+                  {children}
+                  <ThemedToaster />
+                </TooltipProvider>
+              </RealtimeProvider>
             </AuthProvider>
           </QueryClientProvider>
         </MotionConfig>

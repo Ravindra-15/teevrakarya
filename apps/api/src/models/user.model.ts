@@ -15,6 +15,8 @@ export interface IUser {
   timezone: string;
   /** "agency" if they created a workspace (India rules apply), "invited" otherwise. */
   accountType: AccountType;
+  /** Notification emails on or off (in-app notifications are always on). */
+  emailNotifications: boolean;
   consentAt: Date;
   consentVersion: string;
   failedLoginCount: number;
@@ -44,6 +46,7 @@ const userSchema = new Schema<IUser>(
     country: { type: String, default: null },
     timezone: { type: String, required: true, default: 'Asia/Kolkata' },
     accountType: { type: String, enum: ['agency', 'invited'], required: true },
+    emailNotifications: { type: Boolean, default: true },
     consentAt: { type: Date, required: true },
     consentVersion: { type: String, required: true },
     failedLoginCount: { type: Number, default: 0 },

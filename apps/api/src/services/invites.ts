@@ -21,6 +21,7 @@ import { Workspace, WorkspaceMembership } from '../models/workspace.model';
 import { toInviteDto } from '../serializers';
 import { getProjectAccess, type ProjectAccess } from './access';
 import { logSecurityEvent, recordAudit } from './audit';
+import type { Realtime } from '../realtime/types';
 import type { Notifier } from './notifier';
 import type { RequestMeta } from './types';
 
@@ -102,7 +103,20 @@ export async function acceptInviteForUser(
   return project.id;
 }
 
-export function createInviteService({ notifier }: { notifier: Notifier }) {
+export function createInviteService({
+  notifier,
+  realtime,
+}: {
+  notifier: Notifier;
+  realtime: Realtime;
+}) {
+  /** Invites for team roles concern the team only; client invites are visible to the client owner too. */
+  function inviteChanged(access: ProjectAccess, role: InviteDoc['role']) {
+    realtime.toProject(access.project.id, isTeamRole(role) ? 'team' : 'all', 'members.changed', {
+      projectId: access.project.id,
+    });
+  }
+
   async function loadInviteInProject(access: ProjectAccess, inviteId: string): Promise<InviteDoc> {
     if (!isObjectIdOrHexString(inviteId)) throw notFound('Invite not found.');
     const invite = await Invite.findOne({
@@ -191,6 +205,7 @@ export function createInviteService({ notifier }: { notifier: Notifier }) {
         after: { email: invite.email, role: invite.role },
         meta,
       });
+      inviteChanged(access, invite.role);
       return toInviteDto(invite, { id: actor.id, name: actor.name }, true);
     },
 
@@ -240,6 +255,7 @@ export function createInviteService({ notifier }: { notifier: Notifier }) {
         after: { email: invite.email, role: invite.role, replaces: old.id },
         meta,
       });
+      inviteChanged(access, invite.role);
       return toInviteDto(invite, { id: actor.id, name: actor.name }, true);
     },
 
@@ -266,6 +282,7 @@ export function createInviteService({ notifier }: { notifier: Notifier }) {
         before: { email: invite.email, role: invite.role },
         meta,
       });
+      inviteChanged(access, invite.role);
     },
 
     /** What the invite page shows. The email is masked; the token holder learns only what they need. */
@@ -312,6 +329,7 @@ export function createInviteService({ notifier }: { notifier: Notifier }) {
         }
         return acceptInviteForUser(invite, user, meta, session);
       });
+      realtime.toProject(projectId, 'all', 'members.changed', { projectId });
       return { projectId };
     },
   };

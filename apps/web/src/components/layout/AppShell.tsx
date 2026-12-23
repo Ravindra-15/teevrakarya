@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { Logo } from '@/components/brand/Logo';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -33,10 +34,11 @@ export function AppShell() {
       </a>
 
       <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-card lg:flex">
-        <div className="flex h-16 items-center px-5">
+        <div className="flex h-16 items-center justify-between px-5">
           <Link to="/app/projects" className="rounded-md" aria-label="Teevrakarya, go to projects">
             <Logo />
           </Link>
+          <NotificationBell />
         </div>
         <SidebarNav />
         <div className="flex items-center justify-between gap-2 border-t p-3">
@@ -72,6 +74,7 @@ export function AppShell() {
           >
             <Logo className="[&>span]:hidden sm:[&>span]:inline" />
           </Link>
+          <NotificationBell />
           <ThemeToggle />
           <UserMenu compact />
         </header>

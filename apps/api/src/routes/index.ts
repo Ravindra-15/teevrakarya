@@ -3,6 +3,7 @@ import type { Env } from '../config/env';
 import { createAuthController } from '../controllers/auth.controller';
 import { createInvitesController } from '../controllers/invites.controller';
 import { createMeController } from '../controllers/me.controller';
+import { createNotificationsController } from '../controllers/notifications.controller';
 import { createProjectsController } from '../controllers/projects.controller';
 import { createRequestsController } from '../controllers/requests.controller';
 import { createWorkspacesController } from '../controllers/workspaces.controller';
@@ -32,6 +33,7 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   const projects = createProjectsController({ services });
   const invites = createInvitesController({ services, auth: authController });
   const work = createRequestsController({ services });
+  const notifications = createNotificationsController({ services });
 
   const router = Router();
 
@@ -168,6 +170,12 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   projectsRouter.use('/:projectId', scoped);
 
   router.use('/projects', requireAuth, projectsRouter);
+
+  // ---- Notifications (always the caller's own) ----
+  const notificationsRouter = Router();
+  notificationsRouter.get('/', notifications.list);
+  notificationsRouter.post('/read', notifications.markRead);
+  router.use('/notifications', requireAuth, notificationsRouter);
 
   // ---- Invite links (the token is the secret) ----
   const invitesRouter = Router();

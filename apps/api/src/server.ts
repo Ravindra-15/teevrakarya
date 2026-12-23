@@ -3,7 +3,9 @@ import type { Logger } from 'pino';
 import { createApp } from './app';
 import type { Env } from './config/env';
 import type { JobQueue } from './queue/types';
+import { createSocketServer } from './realtime/socket-server';
 import { createGoogleVerifier, type GoogleVerifier } from './services/google-verifier';
+import { createSessionService } from './services/sessions';
 
 export interface ApiServerOptions {
   env: Env;
@@ -13,7 +15,10 @@ export interface ApiServerOptions {
   googleVerifier?: GoogleVerifier | null;
 }
 
-/** The HTTP server, reusable by the standalone API, the combined API+worker process and e2e runs. */
+/**
+ * The HTTP server with live updates (Socket.io on /socket.io), reusable by the standalone API,
+ * the combined API+worker process, tests and e2e runs.
+ */
 export function createApiServer(options: ApiServerOptions) {
   const googleVerifier =
     options.googleVerifier !== undefined
@@ -22,17 +27,25 @@ export function createApiServer(options: ApiServerOptions) {
         ? createGoogleVerifier(options.env.GOOGLE_CLIENT_ID)
         : null;
 
+  const { io, realtime, attach } = createSocketServer({
+    env: options.env,
+    sessions: createSessionService({ env: options.env }),
+    logger: options.logger,
+  });
   const app = createApp({
     env: options.env,
     logger: options.logger,
     queue: options.queue,
     googleVerifier,
+    realtime,
   });
   const server = http.createServer(app);
+  attach(server);
 
   return {
     app,
     server,
+    io,
     listen(port: number = options.env.PORT, host?: string): Promise<void> {
       return new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -42,13 +55,10 @@ export function createApiServer(options: ApiServerOptions) {
         });
       });
     },
+    /** Closes live connections first, then the HTTP server. */
     close(): Promise<void> {
-      return new Promise((resolve, reject) => {
-        if (!server.listening) {
-          resolve();
-          return;
-        }
-        server.close((error) => (error ? reject(error) : resolve()));
+      return new Promise((resolve) => {
+        void io.close(() => resolve());
       });
     },
   };

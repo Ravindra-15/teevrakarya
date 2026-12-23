@@ -2,6 +2,7 @@ export * from './constants';
 export * from './roles';
 export * from './permissions';
 export * from './requests';
+export * from './realtime';
 export * from './phone';
 export * from './format';
 export * from './password';

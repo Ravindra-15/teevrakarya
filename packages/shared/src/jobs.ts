@@ -35,6 +35,17 @@ export const sendEmailJobSchema = z.discriminatedUnion('template', [
     to: recipient,
     data: z.object({ name: z.string(), changedAt: z.iso.datetime(), timeZone: z.string() }),
   }),
+  z.object({
+    template: z.literal('notification'),
+    to: recipient,
+    data: z.object({
+      name: z.string(),
+      title: z.string(),
+      body: z.string(),
+      projectName: z.string(),
+      url: z.url(),
+    }),
+  }),
 ]);
 
 export type SendEmailJob = z.infer<typeof sendEmailJobSchema>;

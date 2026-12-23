@@ -4,12 +4,18 @@ import { forbidden, notFound } from '../lib/errors';
 import { Meeting, WorkRequest } from '../models/request.model';
 import type { UserDoc } from '../models/user.model';
 import { toMeetingDto } from '../request-serializers';
+import type { Realtime } from '../realtime/types';
 import type { ProjectAccess } from './access';
 import { recordAudit } from './audit';
 import type { RequestMeta } from './types';
 
 /** Meetings group feedback ("19 Dec demo"). Everyone sees them; PM, tech lead and client owner manage them. */
-export function createMeetingService() {
+export function createMeetingService({ realtime }: { realtime: Realtime }) {
+  const publish = (access: ProjectAccess) =>
+    realtime.toProject(access.project.id, 'all', 'meeting.changed', {
+      projectId: access.project.id,
+    });
+
   async function counts(access: ProjectAccess): Promise<Map<string, number>> {
     const rows = await WorkRequest.aggregate<{ _id: Types.ObjectId; count: number }>([
       {
@@ -61,6 +67,7 @@ export function createMeetingService() {
         after: { title: meeting.title, date: meeting.date },
         meta,
       });
+      publish(access);
       return toMeetingDto(meeting, 0);
     },
 
@@ -92,6 +99,7 @@ export function createMeetingService() {
         after: { title: meeting.title, date: meeting.date },
         meta,
       });
+      publish(access);
       return toMeetingDto(meeting, (await counts(access)).get(meeting.id) ?? 0);
     },
   };

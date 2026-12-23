@@ -8,7 +8,16 @@ import {
   type UserDto,
 } from '@teevrakarya/shared';
 import { useMutation } from '@tanstack/react-query';
-import { BadgeCheck, Download, KeyRound, Loader2, LogOut, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+  BadgeCheck,
+  BellRing,
+  Download,
+  KeyRound,
+  Loader2,
+  LogOut,
+  ShieldAlert,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
@@ -24,6 +33,7 @@ import { PageHeader } from '@/components/common/States';
 import { TimezoneSelect } from '@/components/common/TimezoneSelect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
@@ -53,9 +63,10 @@ export function AccountPage() {
           <TabsTrigger value="security">Security</TabsTrigger>
           <TabsTrigger value="privacy">Privacy &amp; data</TabsTrigger>
         </TabsList>
-        <TabsContent value="profile">
+        <TabsContent value="profile" className="grid gap-6">
           {/* Remount when the saved profile changes so the form starts from the latest values. */}
           <ProfileForm key={`${user.id}-${user.phone ?? ''}-${user.timezone}`} user={user} />
+          <NotificationsCard user={user} />
         </TabsContent>
         <TabsContent value="security" className="grid gap-6">
           <PasswordCard user={user} />
@@ -168,6 +179,49 @@ function ProfileForm({ user }: { user: UserDto }) {
             </Button>
           </div>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** In-app notifications are always on; emails can be turned off. */
+function NotificationsCard({ user }: { user: UserDto }) {
+  const { setUser } = useAuth();
+  const save = useMutation({
+    mutationFn: (emailNotifications: boolean) =>
+      api<{ user: UserDto }>('/me', { method: 'PATCH', body: { emailNotifications } }),
+    onSuccess: ({ user: updated }) => {
+      setUser(updated);
+      toast.success(
+        updated.emailNotifications ? 'Notification emails are on.' : 'Notification emails are off.',
+      );
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <BellRing className="size-5" aria-hidden="true" /> Notifications
+        </CardTitle>
+        <CardDescription>
+          You always see notifications in the app. Emails cover the important moments: being
+          assigned, requests waiting for you, finished or reopened work, and new comments.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox
+            checked={user.emailNotifications}
+            disabled={save.isPending}
+            onCheckedChange={(checked) => save.mutate(checked === true)}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="font-medium">Email me about work I’m part of</span>
+            <span className="block text-muted-foreground">Sent to {user.email}.</span>
+          </span>
+        </label>
       </CardContent>
     </Card>
   );

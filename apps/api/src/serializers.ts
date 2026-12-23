@@ -31,6 +31,7 @@ export function toUserDto(user: UserDoc): UserDto {
     accountType: user.accountType,
     hasPassword: Boolean(user.passwordHash),
     hasGoogle: Boolean(user.googleId),
+    emailNotifications: user.emailNotifications !== false,
     consentAt: user.consentAt.toISOString(),
     consentVersion: user.consentVersion,
     createdAt: user.createdAt.toISOString(),

@@ -32,8 +32,10 @@ import {
 import { User, type UserDoc } from '../models/user.model';
 import { WorkspaceMembership } from '../models/workspace.model';
 import { toRequestDto, type RequestLookups, type Viewer } from '../request-serializers';
+import type { Realtime } from '../realtime/types';
 import type { ProjectAccess } from './access';
 import { recordAudit } from './audit';
+import type { NotificationService } from './notifications';
 import type { RequestMeta } from './types';
 
 const versionConflict = (currentVersion: number) =>
@@ -70,7 +72,21 @@ export async function findRequest(access: ProjectAccess, key: string): Promise<R
   return request;
 }
 
-export function createRequestService() {
+export function createRequestService({
+  realtime,
+  notifications,
+}: {
+  realtime: Realtime;
+  notifications: NotificationService;
+}) {
+  /** Tells everyone who may see this request that it changed (IDs only; they re-fetch). */
+  function publish(access: ProjectAccess, request: RequestDoc) {
+    realtime.toProject(access.project.id, request.internal ? 'team' : 'all', 'request.changed', {
+      projectId: access.project.id,
+      key: request.key,
+    });
+  }
+
   async function buildLookups(requests: RequestDoc[], viewer: Viewer): Promise<RequestLookups> {
     const meetingIds = [
       ...new Set(requests.flatMap((r) => (r.meetingId ? [r.meetingId.toString()] : []))),
@@ -297,6 +313,10 @@ export function createRequestService() {
         );
         return created;
       });
+      publish(access, request);
+      await notifications.requestCreated(access, request, user);
+      if (request.assigneeIds.length)
+        await notifications.requestAssigned(access, request, user, request.assigneeIds);
       return toDto(request, viewerOf(access, user.id));
     },
 
@@ -391,6 +411,12 @@ export function createRequestService() {
         );
         return saved;
       });
+      publish(access, updated);
+      if (input.assigneeIds !== undefined) {
+        const before = new Set(request.assigneeIds.map(String));
+        const added = updated.assigneeIds.filter((id) => !before.has(id.toString()));
+        if (added.length) await notifications.requestAssigned(access, updated, user, added);
+      }
       return toDto(updated, viewerOf(access, user.id));
     },
 
@@ -474,6 +500,8 @@ export function createRequestService() {
         );
         return saved;
       });
+      publish(access, updated);
+      if (from !== to) await notifications.requestMoved(access, updated, user, from, to);
       return toDto(updated, viewerOf(access, user.id));
     },
 
@@ -512,6 +540,7 @@ export function createRequestService() {
         );
         return saved;
       });
+      publish(access, updated);
       return toDto(updated, viewerOf(access, user.id));
     },
 
@@ -550,6 +579,7 @@ export function createRequestService() {
         );
         return saved;
       });
+      publish(access, updated);
       return toDto(updated, viewerOf(access, user.id));
     },
   };

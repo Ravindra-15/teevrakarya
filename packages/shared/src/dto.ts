@@ -17,6 +17,8 @@ export interface UserDto {
   accountType: AccountType;
   hasPassword: boolean;
   hasGoogle: boolean;
+  /** Notification emails on or off. In-app notifications are always on. */
+  emailNotifications: boolean;
   consentAt: string;
   consentVersion: string;
   createdAt: string;

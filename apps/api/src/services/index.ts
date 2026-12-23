@@ -5,6 +5,7 @@ import { createGoogleAuthService } from './google';
 import { createHistoryService } from './history';
 import { createInviteService } from './invites';
 import { createMeetingService } from './meetings';
+import { createNotificationService } from './notifications';
 import { createNotifier } from './notifier';
 import { createPrivacyService } from './privacy';
 import { createProfileService } from './profile';
@@ -16,22 +17,34 @@ import { createWorkspaceService } from './workspaces';
 
 /** Wires the services together. Controllers receive this object; nothing reaches for globals. */
 export function createServices(deps: AppDeps) {
+  const { realtime } = deps;
   const notifier = createNotifier(deps);
-  const sessions = createSessionService({ env: deps.env });
+  const sessions = createSessionService({ env: deps.env, realtime });
+  const notifications = createNotificationService({ ...deps, realtime });
   return {
     notifier,
     sessions,
-    accounts: { registerWithInvite },
+    notifications,
+    accounts: {
+      /** Sign-up from an invite link; the project's member list updates live. */
+      async registerWithInvite(...args: Parameters<typeof registerWithInvite>) {
+        const result = await registerWithInvite(...args);
+        realtime.toProject(result.projectId, 'all', 'members.changed', {
+          projectId: result.projectId,
+        });
+        return result;
+      },
+    },
     auth: createAuthService({ notifier, sessions }),
     profile: createProfileService(),
-    google: createGoogleAuthService({ env: deps.env, verifier: deps.googleVerifier }),
-    invites: createInviteService({ notifier }),
-    workspaces: createWorkspaceService(),
-    projects: createProjectService(),
+    google: createGoogleAuthService({ env: deps.env, verifier: deps.googleVerifier, realtime }),
+    invites: createInviteService({ notifier, realtime }),
+    workspaces: createWorkspaceService({ realtime }),
+    projects: createProjectService({ realtime }),
     privacy: createPrivacyService({ sessions }),
-    requests: createRequestService(),
-    comments: createCommentService(),
-    meetings: createMeetingService(),
+    requests: createRequestService({ realtime, notifications }),
+    comments: createCommentService({ realtime, notifications }),
+    meetings: createMeetingService({ realtime }),
     history: createHistoryService(),
   };
 }

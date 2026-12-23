@@ -72,6 +72,14 @@ export function createProfileService() {
         }
       }
 
+      if (
+        input.emailNotifications !== undefined &&
+        input.emailNotifications !== user.emailNotifications
+      ) {
+        user.emailNotifications = input.emailNotifications;
+        changed.push('emailNotifications');
+      }
+
       if (changed.length > 0) {
         await user.save();
         await recordAudit({

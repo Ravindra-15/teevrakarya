@@ -10,6 +10,7 @@ import { signPendingGoogleSignup, verifyPendingGoogleSignup } from '../lib/jwt';
 import { User, type UserDoc } from '../models/user.model';
 import { createAgencyAccount, createInvitedAccount } from './accounts';
 import { logSecurityEvent, recordAudit } from './audit';
+import type { Realtime } from '../realtime/types';
 import type { GoogleProfile, GoogleVerifier } from './google-verifier';
 import { findPendingInvite } from './invites';
 import type { RequestMeta } from './types';
@@ -26,9 +27,11 @@ export type GoogleSignInResult =
 export function createGoogleAuthService({
   env,
   verifier,
+  realtime,
 }: {
   env: Env;
   verifier: GoogleVerifier | null;
+  realtime: Realtime;
 }) {
   function requireVerifier(): GoogleVerifier {
     if (!verifier)
@@ -147,7 +150,7 @@ export function createGoogleAuthService({
 
       const invite = await assertInviteMatches(input.inviteToken, pending.email, meta);
       const phone = input.phone ? normalizeInternationalPhone(input.phone) : null;
-      return createInvitedAccount(
+      const joined = await createInvitedAccount(
         invite,
         {
           name: input.name,
@@ -158,6 +161,10 @@ export function createGoogleAuthService({
         },
         meta,
       );
+      realtime.toProject(joined.projectId, 'all', 'members.changed', {
+        projectId: joined.projectId,
+      });
+      return joined;
     },
   };
 }

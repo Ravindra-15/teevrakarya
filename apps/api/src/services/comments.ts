@@ -11,8 +11,10 @@ import { forbidden, notFound } from '../lib/errors';
 import { Comment, type CommentDoc, type RequestDoc } from '../models/request.model';
 import type { UserDoc } from '../models/user.model';
 import { toCommentDto } from '../request-serializers';
+import type { Realtime } from '../realtime/types';
 import type { ProjectAccess } from './access';
 import { recordAudit } from './audit';
+import type { NotificationService } from './notifications';
 import { findRequest, peopleById, viewerOf } from './requests';
 import type { RequestMeta } from './types';
 
@@ -20,7 +22,22 @@ import type { RequestMeta } from './types';
  * Comments on a request. Team-only comments are filtered in the database query, so they never
  * reach a client's browser. Comment text is never copied into the audit log.
  */
-export function createCommentService() {
+export function createCommentService({
+  realtime,
+  notifications,
+}: {
+  realtime: Realtime;
+  notifications: NotificationService;
+}) {
+  /** Team-only comments and comments on internal tasks are announced to the team room only. */
+  function publish(access: ProjectAccess, request: RequestDoc, comment: CommentDoc) {
+    const audience = comment.visibility === 'team' || request.internal ? 'team' : 'all';
+    realtime.toProject(access.project.id, audience, 'comment.changed', {
+      projectId: access.project.id,
+      key: request.key,
+    });
+  }
+
   async function findComment(
     access: ProjectAccess,
     request: RequestDoc,
@@ -101,6 +118,8 @@ export function createCommentService() {
         visibility: input.visibility,
       });
       await audit(access, request, comment, user._id, 'comment.created', meta);
+      publish(access, request, comment);
+      await notifications.commentAdded(access, request, comment, user);
       return toDto(access, user, comment);
     },
 
@@ -121,6 +140,7 @@ export function createCommentService() {
       comment.editedAt = new Date();
       await comment.save();
       await audit(access, request, comment, user._id, 'comment.edited', meta);
+      publish(access, request, comment);
       return toDto(access, user, comment);
     },
 
@@ -143,6 +163,7 @@ export function createCommentService() {
       comment.deletedBy = user._id;
       await comment.save();
       await audit(access, request, comment, user._id, 'comment.removed', meta);
+      publish(access, request, comment);
     },
   };
 }

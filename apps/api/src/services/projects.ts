@@ -17,6 +17,7 @@ import { User } from '../models/user.model';
 import { Workspace, WorkspaceMembership } from '../models/workspace.model';
 import { toProjectDto } from '../serializers';
 import { assertCan, getProjectAccess, type ProjectAccess } from './access';
+import type { Realtime } from '../realtime/types';
 import { recordAudit } from './audit';
 import type { RequestMeta } from './types';
 
@@ -29,7 +30,12 @@ function dtoFor(access: ProjectAccess): ProjectDto {
   });
 }
 
-export function createProjectService() {
+export function createProjectService({ realtime }: { realtime: Realtime }) {
+  const membersChanged = (access: ProjectAccess) =>
+    realtime.toProject(access.project.id, 'all', 'members.changed', {
+      projectId: access.project.id,
+    });
+
   async function findMembership(access: ProjectAccess, userId: string) {
     if (!isObjectIdOrHexString(userId)) throw notFound('Member not found.');
     const membership = await ProjectMembership.findOne({ projectId: access.project._id, userId });
@@ -130,6 +136,9 @@ export function createProjectService() {
           meta,
         });
       }
+      realtime.toProject(access.project.id, 'all', 'project.changed', {
+        projectId: access.project.id,
+      });
       return dtoFor(access);
     },
 
@@ -235,6 +244,9 @@ export function createProjectService() {
           session,
         );
       });
+      // Their live connection rejoins with the new role (team room or not).
+      realtime.refreshProject(membership.userId.toString(), access.project.id);
+      membersChanged(access);
     },
 
     /** Anyone may leave; removing someone else needs invite rights over their role. */
@@ -262,6 +274,9 @@ export function createProjectService() {
         before: { role: membership.role },
         meta,
       });
+      // Access ends now, including live updates.
+      realtime.revokeProject(membership.userId.toString(), access.project.id);
+      membersChanged(access);
     },
   };
 }

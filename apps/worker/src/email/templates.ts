@@ -124,5 +124,15 @@ export function renderEmail(job: SendEmailJob): RenderedEmail {
         footnote:
           'If this was not you, use "Forgot password" on the sign-in page right away to secure your account.',
       });
+
+    case 'notification':
+      return build(`[${job.data.projectName}] ${job.data.title}`, {
+        preheader: job.data.body,
+        heading: job.data.title,
+        paragraphs: [`Hi ${job.data.name},`, job.data.body],
+        action: { label: 'Open in Teevrakarya', url: job.data.url },
+        footnote:
+          'You get these emails for work you are part of. Turn them off any time in Account → Notifications.',
+      });
   }
 }

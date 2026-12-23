@@ -21,6 +21,7 @@ import { Project, ProjectMembership } from '../models/project.model';
 import { User, type UserDoc } from '../models/user.model';
 import { Workspace, WorkspaceMembership, type WorkspaceDoc } from '../models/workspace.model';
 import { toProjectDto, toWorkspaceSummary } from '../serializers';
+import type { Realtime } from '../realtime/types';
 import { assertWorkspaceCan, getWorkspaceAccess } from './access';
 import { recordAudit } from './audit';
 import type { RequestMeta } from './types';
@@ -58,7 +59,20 @@ export async function createWorkspaceRecords(input: {
 
 const FOREIGN_NUMBER = /^\+(?!91)/;
 
-export function createWorkspaceService() {
+export function createWorkspaceService({ realtime }: { realtime: Realtime }) {
+  async function projectIdsOf(workspaceId: Types.ObjectId): Promise<string[]> {
+    const projects = await Project.find({ workspaceId }).select('_id');
+    return projects.map((project) => project.id);
+  }
+
+  /** Access to the workspace's projects ended: drop live connections from all of them. */
+  async function revokeAll(workspaceId: Types.ObjectId, userId: string) {
+    for (const projectId of await projectIdsOf(workspaceId)) {
+      realtime.revokeProject(userId, projectId);
+      realtime.toProject(projectId, 'all', 'members.changed', { projectId });
+    }
+  }
+
   async function findMembership(workspaceId: Types.ObjectId, userId: string) {
     if (!isObjectIdOrHexString(userId)) throw notFound('Member not found.');
     const membership = await WorkspaceMembership.findOne({ workspaceId, userId });
@@ -218,6 +232,10 @@ export function createWorkspaceService() {
         after: { role: input.role },
         meta,
       });
+      // Admins manage every project; members only their own. Rejoin live rooms with the new role.
+      for (const projectId of await projectIdsOf(access.workspace._id)) {
+        realtime.refreshProject(target.userId.toString(), projectId);
+      }
     },
 
     async transferOwnership(
@@ -298,6 +316,7 @@ export function createWorkspaceService() {
           session,
         );
       });
+      await revokeAll(access.workspace._id, target.userId.toString());
     },
 
     async leave(userId: string, workspaceId: string, meta: RequestMeta): Promise<void> {
@@ -323,6 +342,7 @@ export function createWorkspaceService() {
           session,
         );
       });
+      await revokeAll(access.workspace._id, userId);
     },
 
     /** Owners and admins see every project; members see only projects they belong to. */

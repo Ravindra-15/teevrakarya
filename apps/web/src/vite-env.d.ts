@@ -3,6 +3,8 @@
 interface ImportMetaEnv {
   /** Google OAuth web client ID. Leave empty to hide "Continue with Google". */
   readonly VITE_GOOGLE_CLIENT_ID?: string;
+  /** API origin for live updates in production (Vercel cannot proxy WebSockets). Empty = same origin. */
+  readonly VITE_SOCKET_URL?: string;
 }
 
 interface ImportMeta {

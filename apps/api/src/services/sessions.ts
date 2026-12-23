@@ -1,5 +1,6 @@
 import { isObjectIdOrHexString, type ClientSession } from 'mongoose';
 import type { Env } from '../config/env';
+import type { Realtime } from '../realtime/types';
 import { DAY_MS, generateToken, sha256 } from '../lib/crypto';
 import { sessionEnded } from '../lib/errors';
 import { signAccessToken } from '../lib/jwt';
@@ -21,7 +22,7 @@ export interface IssuedSession {
  * - presenting an already-used token means it was copied, so the whole session is revoked;
  * - logout and password changes revoke sessions on the server.
  */
-export function createSessionService({ env }: { env: Env }) {
+export function createSessionService({ env, realtime }: { env: Env; realtime?: Realtime }) {
   function accessTokenFor(userId: string, sessionId: string) {
     return signAccessToken(
       { userId, sessionId },
@@ -45,6 +46,7 @@ export function createSessionService({ env }: { env: Env }) {
   }
 
   async function revoke(sessionId: string, reason: string): Promise<void> {
+    realtime?.disconnectSession(sessionId);
     await Session.updateOne(
       { _id: sessionId, revokedAt: null },
       { $set: { revokedAt: new Date(), revokedReason: reason } },
@@ -141,15 +143,21 @@ export function createSessionService({ env }: { env: Env }) {
       reason: string,
       options: { exceptSessionId?: string; session?: ClientSession } = {},
     ): Promise<void> {
+      const filter = {
+        userId,
+        revokedAt: null,
+        ...(options.exceptSessionId ? { _id: { $ne: options.exceptSessionId } } : {}),
+      };
+      const ended = await Session.find(filter)
+        .select('_id')
+        .session(options.session ?? null);
       await Session.updateMany(
-        {
-          userId,
-          revokedAt: null,
-          ...(options.exceptSessionId ? { _id: { $ne: options.exceptSessionId } } : {}),
-        },
+        filter,
         { $set: { revokedAt: new Date(), revokedReason: reason } },
         { session: options.session },
       );
+      // Live connections of those sessions end too (the current device stays connected).
+      for (const session of ended) realtime?.disconnectSession(session.id);
     },
   };
 }

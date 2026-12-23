@@ -87,6 +87,21 @@ Rules:
   - Commercial values are removed for roles without commercial access.
 - **Edit conflicts:** every change names the version it started from. A stale save gets 409 "changed by someone else".
 
+**Live updates and notifications (decided in Phase 3):**
+- **Live updates:** Socket.io connections authenticate with the access token (never a cookie) and a live session. Joining a project's room runs the same access check as the API, every time.
+- **Rooms:** each project has a team room and a client room, plus a room per user and per session. Events about internal tasks or team-only comments go to the team room only. Events carry only IDs; the browser re-fetches through the API, which applies the viewer's role.
+- **Losing access:** removal from a project or workspace drops the person from its rooms at once, and a role change makes them rejoin with the new role. Logging out ends that session's connection; "sign out everywhere", password changes and account deletion end all of them.
+- **Presence:** the people currently viewing a project (names only, which members can already see).
+- **Notifications:**
+  - assignment (to the assignee)
+  - a client member's request (to the client owner, to confirm)
+  - approval (to the creator)
+  - done (to the client owner and the creator; never for internal tasks)
+  - reopened and accepted (to the assignees and PMs)
+  - new comments (to the creator, assignees and earlier commenters, but only those allowed to read that comment)
+  - The person who acted is never notified. Each person sees and marks only their own notifications.
+- **Notification emails:** sent for assignment, confirmation needed, done, reopened and new comments. Everyone can turn them off in Account; in-app notifications stay on. Notifications are deleted after 180 days.
+
 ---
 
 ## 4. Money and commercial info

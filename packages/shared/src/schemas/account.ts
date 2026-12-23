@@ -21,11 +21,25 @@ export const updateProfileSchema = z
     name: nameSchema.optional(),
     phone: z.string().trim().max(24).optional(),
     timezone: timezoneSchema.optional(),
+    emailNotifications: z.boolean().optional(),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     error: 'Nothing to update',
   });
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+export const markNotificationsReadSchema = z
+  .object({
+    ids: z
+      .array(z.string().regex(/^[a-f\d]{24}$/i))
+      .max(100)
+      .optional(),
+    all: z.boolean().optional(),
+  })
+  .refine((data) => data.all === true || (data.ids?.length ?? 0) > 0, {
+    error: 'Choose notifications to mark as read',
+  });
+export type MarkNotificationsReadInput = z.infer<typeof markNotificationsReadSchema>;
 
 /** Form rules: agency accounts keep an Indian mobile; invited accounts may use any or none. */
 export const agencyProfileFormSchema = z.object({

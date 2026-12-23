@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { Env } from '../config/env';
 import type { AuditVia } from '../models/events.model';
 import type { JobQueue } from '../queue/types';
+import type { Realtime } from '../realtime/types';
 import type { GoogleVerifier } from './google-verifier';
 
 export type { AuditVia };
@@ -21,4 +22,6 @@ export interface AppDeps {
   queue: JobQueue;
   /** null when Google sign-in is not configured. */
   googleVerifier: GoogleVerifier | null;
+  /** Live updates (Socket.io). Tests pass a recording double. */
+  realtime: Realtime;
 }

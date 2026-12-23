@@ -6,3 +6,5 @@ export * from './workspace.model';
 export * from './project.model';
 export * from './invite.model';
 export * from './events.model';
+export * from './notification.model';
+export * from './request.model';

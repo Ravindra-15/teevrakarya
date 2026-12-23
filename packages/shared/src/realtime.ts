@@ -1,0 +1,86 @@
+import type { PersonRef } from './dto';
+
+/**
+ * Live updates over Socket.io. Events carry only IDs, never content: each browser re-fetches
+ * through the REST API, which applies that viewer's role rules. Events about internal tasks or
+ * team-only comments go to the project's team room only, so clients never even learn they exist.
+ */
+
+export interface ProjectEvent {
+  projectId: string;
+}
+
+export interface RequestEvent extends ProjectEvent {
+  /** The request's key, e.g. TK-12. */
+  key: string;
+}
+
+export interface PresenceEvent extends ProjectEvent {
+  people: PersonRef[];
+}
+
+export interface NotificationEvent {
+  notificationId: string;
+  title: string;
+}
+
+export type JoinResult = { ok: true; presence: PresenceEvent } | { ok: false; error: string };
+
+export interface ServerToClientEvents {
+  'request.changed': (event: RequestEvent) => void;
+  'comment.changed': (event: RequestEvent) => void;
+  'meeting.changed': (event: ProjectEvent) => void;
+  'members.changed': (event: ProjectEvent) => void;
+  'project.changed': (event: ProjectEvent) => void;
+  /** Your access to this project ended (for example you were removed). */
+  'access.revoked': (event: ProjectEvent) => void;
+  /** Your role changed: join the project room again to get the right events. */
+  'access.changed': (event: ProjectEvent) => void;
+  'notification.created': (event: NotificationEvent) => void;
+  presence: (event: PresenceEvent) => void;
+}
+
+export interface ClientToServerEvents {
+  'project:join': (projectId: string, ack: (result: JoinResult) => void) => void;
+  'project:leave': (projectId: string) => void;
+}
+
+export const NOTIFICATION_TYPES = [
+  'request.assigned',
+  'request.needs_confirmation',
+  'request.approved',
+  'request.done',
+  'request.reopened',
+  'request.accepted',
+  'comment.added',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** These also send an email (unless the person turned notification emails off). */
+export const EMAIL_NOTIFICATION_TYPES: readonly NotificationType[] = [
+  'request.assigned',
+  'request.needs_confirmation',
+  'request.done',
+  'request.reopened',
+  'comment.added',
+];
+
+export interface NotificationDto {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  projectId: string;
+  projectName: string;
+  requestKey: string | null;
+  /** In-app path to open, e.g. /app/projects/:id/board?request=TK-12 */
+  url: string;
+  actor: PersonRef | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationList {
+  notifications: NotificationDto[];
+  unreadCount: number;
+}

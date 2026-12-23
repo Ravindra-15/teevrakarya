@@ -8,6 +8,9 @@ import { usePageTitle } from '@/hooks/use-page-title';
 import { isApiError } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import type { ProjectOutletContext } from './project-context';
+import { useCurrentUser } from '../auth/use-auth';
+import { OnlineNow } from '../realtime/OnlineNow';
+import { useProjectRoom } from '../realtime/use-project-room';
 import { HISTORY_PERMISSIONS } from '../requests/history-text';
 import { useProject } from './queries';
 
@@ -21,6 +24,8 @@ const TABS = [
 export function ProjectLayout() {
   const { projectId = '' } = useParams();
   const project = useProject(projectId);
+  const user = useCurrentUser();
+  const online = useProjectRoom(projectId).filter((person) => person.id !== user.id);
   usePageTitle(project.data?.name ?? 'Project');
 
   if (project.isPending) {
@@ -65,6 +70,9 @@ export function ProjectLayout() {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{project.data.name}</h1>
           <RoleBadge role={project.data.role} />
+          <span className="sm:ml-auto">
+            <OnlineNow people={online} />
+          </span>
         </div>
       </div>
 

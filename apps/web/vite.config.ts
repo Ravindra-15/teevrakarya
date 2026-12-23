@@ -13,7 +13,10 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, envDir, ['VITE_', 'PORT']);
   // The browser calls /api on its own origin; Vite forwards it to the API (no CORS, first-party cookies).
   const apiTarget = env.VITE_API_PROXY_TARGET ?? `http://localhost:${env.PORT ?? '4000'}`;
-  const proxy = { '/api': { target: apiTarget, changeOrigin: false } };
+  const proxy = {
+    '/api': { target: apiTarget, changeOrigin: false },
+    '/socket.io': { target: apiTarget, changeOrigin: false, ws: true },
+  };
 
   return {
     envDir,

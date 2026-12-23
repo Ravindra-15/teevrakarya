@@ -13,8 +13,9 @@ Built for agencies in India; their clients and team members can join from anywhe
 | --- | --- | --- |
 | 1. Foundation | Monorepo, auth (email + Google), India rules, roles, workspaces, projects, invites, queue | **Done** |
 | 2. Requests and board | Requests (TK-n), Kanban with drag and drop, comments, team-only notes, meetings, history | **Done** |
-| 3. Live updates and notifications | Socket.io rooms, presence, in-app + email notifications | Next |
-| 4–8 | AI intake, GitHub tracking, AI matching, client portal + 3D map, MCP server | Planned |
+| 3. Live updates and notifications | Socket.io rooms, presence, in-app + email notifications | **Done** |
+| 4. AI intake | Uploads, OCR, AI adapter, Zod-checked extraction, client confirmation | Next |
+| 5–8 | GitHub tracking, AI matching, client portal + 3D map, MCP server | Planned |
 
 ### What works today
 
@@ -39,6 +40,11 @@ Built for agencies in India; their clients and team members can join from anywhe
   - Card rules are enforced on the server: the PM approves after the client owner confirms; developers move only their own assigned work; only the client owner accepts or reopens (reopening needs a reason).
   - Edit conflicts return 409 instead of silently overwriting. Requests are archived, never deleted.
 - **Comments and history:** each comment is shared or team-only, and clients never receive team-only ones. Meetings group feedback. The History tab shows each role only its slice of the audit log.
+- **Live updates:**
+  - Boards, request panels, comments and member lists update for everyone without reloading, over authenticated Socket.io. Team-only events never reach clients.
+  - People removed from a project lose live access instantly.
+  - Each project shows who else is viewing it.
+- **Notifications:** an in-app bell, plus optional emails for assignments, confirmations, finished or reopened work and comments, all filtered by role.
 - **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
 
 ## Architecture
