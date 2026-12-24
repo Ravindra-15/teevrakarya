@@ -30,16 +30,21 @@ services:
         value: agenda
       - key: GOOGLE_CLIENT_ID
         sync: false
+      # Email: Render's free plan blocks outgoing SMTP on ports 25, 465 and 587, so Gmail SMTP
+      # cannot work here. Brevo's free SMTP relay (300 emails a day, no card) also listens on
+      # 2525; the mailer upgrades it to TLS and refuses to send without it. SMTP_USER is the
+      # login on Brevo's "SMTP & API" page, SMTP_PASS an SMTP key (not an API key), and
+      # EMAIL_FROM a sender verified in Brevo, e.g. "Teevrakarya <you@gmail.com>".
       - key: EMAIL_PROVIDER
         value: smtp
       - key: EMAIL_FROM
         sync: false
       - key: SMTP_HOST
-        value: smtp.gmail.com
+        value: smtp-relay.brevo.com
       - key: SMTP_PORT
-        value: '465'
+        value: '2525'
       - key: SMTP_SECURE
-        value: 'true'
+        value: 'false'
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS

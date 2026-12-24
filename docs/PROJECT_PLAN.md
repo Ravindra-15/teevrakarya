@@ -382,7 +382,7 @@ Each phase ends with something demo-able, passing lint, type-check and tests.
 | Text AI | Ollama local; Groq / Gemini free tier |
 | Embeddings | Transformers.js |
 | OCR | Tesseract.js |
-| Email | Resend free or Nodemailer + Gmail |
+| Email | Resend free or Nodemailer + Gmail locally; Nodemailer + Brevo's free relay on port 2525 on Render free (which blocks SMTP ports 465 and 587) |
 | Login | Own JWT auth + Google OAuth |
 | GitHub | Webhooks + REST API (Octokit) |
 | Local webhooks | smee.io / ngrok free |

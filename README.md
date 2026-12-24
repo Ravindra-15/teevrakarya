@@ -230,7 +230,7 @@ Without these settings the Code tab says GitHub is not set up, and everything el
 | `link_commit` | Link a commit or pull request in a connected repository | read-write |
 | `draft_requests_from_notes` | Notes → draft requests for you to check in the web app | read-write |
 
-Resources: `teevrakarya://projects/{id}/summary` and `teevrakarya://projects/{id}/report/today`. Write tools are marked as such, so assistants ask before using them. `TEEVRAKARYA_URL` must be `https://` except for localhost.
+Resources: `teevrakarya://projects/{id}/summary` and `teevrakarya://projects/{id}/report/today`. Write tools are marked as such, so assistants ask before using them. `TEEVRAKARYA_URL` must be `https://` except for localhost; once deployed, use the web app's address (for example `https://teevrakarya.vercel.app`).
 
 ## Security
 
@@ -258,10 +258,13 @@ Each item below is enforced on the server and covered by tests:
 
 ## Deploy (free tiers)
 
-1. **MongoDB Atlas M0:** create a cluster in **AWS Mumbai (ap-south-1)** and copy the connection string.
-2. **Render:** create a Blueprint from [render.yaml](render.yaml). It runs the API and worker in one free web service. Then set the `sync: false` values in the dashboard: `MONGODB_URI`, `WEB_URL`, `CORS_ORIGINS`, SMTP, Google and (optionally) GitHub App settings. The GitHub App's webhook URL is `https://<your-render-service>/api/v1/webhooks/github`. The blueprint uses `EMBEDDINGS=hashing` to fit the free plan's 512 MB; on a plan with more memory, switch to `local` for better matches.
-3. **Vercel:** import the repo with **Root Directory** `apps/web`, then set `VITE_GOOGLE_CLIENT_ID`. If your Render service has a different URL, update the `/api` rewrite in [apps/web/vercel.json](apps/web/vercel.json).
-4. **Google OAuth:** add the Vercel URL to "Authorized JavaScript origins".
+Step by step, with every value to enter: [docs/DEPLOY.md](docs/DEPLOY.md). In short:
+
+1. **MongoDB Atlas Free (M0):** create a cluster in **AWS Mumbai (ap-south-1)** and copy the connection string.
+2. **Brevo:** Render's free plan blocks SMTP ports 465 and 587, so email goes through Brevo's free relay on port 2525 (TLS required). Verify a sender and create an SMTP key.
+3. **Render:** create a Blueprint from [render.yaml](render.yaml). It runs the API and worker in one free web service. Then set the `sync: false` values: `MONGODB_URI`, `WEB_URL`, `CORS_ORIGINS`, `GOOGLE_CLIENT_ID`, `EMAIL_FROM` and the Brevo login and key. Optionally add the GitHub App settings; its webhook URL is `https://<your-render-service>/api/v1/webhooks/github`. The blueprint uses `EMBEDDINGS=hashing` to fit the free plan's 512 MB; on a plan with more memory, switch to `local` for better matches.
+4. **Vercel:** import the repo with **Root Directory** `apps/web`, then set `VITE_SOCKET_URL` (the Render URL, since rewrites cannot carry WebSockets) and `VITE_GOOGLE_CLIENT_ID`. If your Render service has a different URL, update it in [apps/web/vercel.json](apps/web/vercel.json): the `/api` rewrite and the `connect-src` entries.
+5. **Google OAuth:** add the Vercel URL to "Authorized JavaScript origins".
 
 ## License
 

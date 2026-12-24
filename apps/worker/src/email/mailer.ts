@@ -56,6 +56,9 @@ export function createSmtpMailer(options: {
     host: options.host,
     port: options.port,
     secure: options.secure,
+    // Ports other than 465 (587, or 2525 on hosts that block SMTP ports) start in plain text:
+    // insist on STARTTLS so a password or a sign-in link never crosses the network unencrypted.
+    requireTLS: !options.secure,
     auth: { user: options.user, pass: options.pass },
   });
   return {
