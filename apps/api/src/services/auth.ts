@@ -15,6 +15,7 @@ import { User, type UserDoc } from '../models/user.model';
 import { createAgencyAccount, emailTakenError } from './accounts';
 import { logSecurityEvent, recordAudit } from './audit';
 import type { Notifier } from './notifier';
+import type { McpTokenService } from './mcp-tokens';
 import type { SessionService } from './sessions';
 import type { RequestMeta } from './types';
 
@@ -36,9 +37,12 @@ function describeWait(seconds: number): string {
 export function createAuthService({
   notifier,
   sessions,
+  mcpTokens,
 }: {
   notifier: Notifier;
   sessions: SessionService;
+  /** Password changes and resets also end every personal access token. */
+  mcpTokens: Pick<McpTokenService, 'revokeAll'>;
 }) {
   /** Creates a single-use emailed link. Older unused links of the same kind stop working. */
   async function issueEmailToken(
@@ -198,6 +202,7 @@ export function createAuthService({
       user.emailVerifiedAt ??= new Date();
       await user.save();
       await sessions.revokeAll(user.id, 'password_reset');
+      await mcpTokens.revokeAll(user.id, 'password_reset');
       await recordAudit({
         actorId: user._id,
         action: 'user.password_reset',
@@ -230,6 +235,7 @@ export function createAuthService({
       user.passwordHash = await hashPassword(input.newPassword);
       await user.save();
       await sessions.revokeAll(user.id, 'password_changed', { exceptSessionId: currentSessionId });
+      await mcpTokens.revokeAll(user.id, 'password_changed');
       await recordAudit({
         actorId: user._id,
         action: 'user.password_changed',

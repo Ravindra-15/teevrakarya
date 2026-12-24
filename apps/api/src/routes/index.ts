@@ -81,6 +81,11 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   meRouter.post('/logout-all', me.logoutAll);
   meRouter.get('/export', me.exportData);
   meRouter.post('/delete', limiters.auth, me.deleteAccount);
+  // Personal access tokens for the MCP server. Tokens can never manage tokens (see MCP_ROUTES).
+  meRouter.get('/mcp-tokens', me.listMcpTokens);
+  meRouter.post('/mcp-tokens', requireVerifiedEmail, limiters.write, me.createMcpToken);
+  meRouter.delete('/mcp-tokens/:tokenId', me.revokeMcpToken);
+  meRouter.get('/mcp-tokens/:tokenId/calls', me.mcpCalls);
   router.use('/me', requireAuth, meRouter);
 
   // ---- Workspaces ----

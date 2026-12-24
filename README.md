@@ -18,7 +18,7 @@ Built for agencies in India; their clients and team members can join from anywhe
 | 5. GitHub tracking | GitHub App connect, multi-repo, signed webhooks, TK-n linking, automatic moves, catch-up | **Done** |
 | 6. AI matching and assistant | Embeddings, AI-suggested links, duplicates by meaning, ask-the-project, daily reports for WhatsApp | **Done** |
 | 7. Client portal and 3D map | Progress per meeting, accept/reopen with notes and screenshots, replies and @mentions, release notes, 3D feature map | **Done** |
-| 8. MCP server and polish | MCP server with personal tokens, demo data, demo video | Next |
+| 8. MCP server and polish | MCP server with personal access tokens, a permission test across the whole matrix, demo data, diagrams, demo script | **Done** |
 
 ### What works today
 
@@ -72,6 +72,8 @@ Built for agencies in India; their clients and team members can join from anywhe
 - **Comments:** one level of replies, @mentions with a keyboard-friendly picker (the mentioned person is notified once, and only if they may read the comment), and up to three screenshots on your own comment within the hour. Comment screenshots go through the same checks as feedback: until the invoice check finishes only the author and PMs see them, and anything that looks like an invoice or bank document stays with the PM, who can release a false alarm.
 - **Release notes:** the PM builds client-friendly notes from the requests finished in a period (never internal tasks, code or money), rewords or removes lines, optionally lets AI polish the wording (used only if it keeps exactly the same requests), and publishes. Everyone in the project is notified and can copy the notes or share them on WhatsApp. Published notes can't be changed.
 - **3D feature map:** requests, repositories, commits and files as connected nodes (React Three Fiber), coloured by repository, with height showing progress. Click a node for its connections. Clients see requests and repositories only. The 3D view loads only when shown; small screens, weak devices and data saver start with a 2D list, which also serves keyboards and screen readers.
+- **AI assistants (MCP):** Claude Desktop, VS Code or Cursor can list your projects and requests, read progress, move cards, comment, link commits, turn notes into draft requests and write daily reports, through Teevrakarya's MCP server. It uses a personal access token from the Account page: read-only or read-write, optionally limited to some projects, 30 days, revocable. Changes show "via MCP" in the history, and every call appears in the token's activity.
+- **Demo data:** `npm run seed` fills a local database with an agency, a project, a person for every role and requests in every column, so you can try everything in a minute.
 - **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
 
 ## Architecture
@@ -90,9 +92,37 @@ flowchart LR
   Worker -- "live events via MongoDB outbox" --> DB
   API -- "change stream → Socket.io" --> Browser
   API --> Files[("Screenshots<br/>MongoDB or Cloudinary")]
+  Assistant["Claude Desktop · VS Code · Cursor"] -- "MCP (stdio)" --> MCP["MCP server<br/>apps/mcp"]
+  MCP -- "HTTPS + personal access token" --> API
   Shared["packages/shared<br/>schemas · roles · permission map"] -.-> Browser
   Shared -.-> API
   Shared -.-> Worker
+  Shared -.-> MCP
+```
+
+How a request travels (every step checks the person's role on the server):
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Client as Client
+  participant Web as Web app
+  participant API as API
+  participant Worker as Worker
+  participant GitHub as GitHub
+  actor Team as Team
+  Client->>Web: notes, voice, screenshots
+  Web->>API: feedback
+  API->>Worker: job: read and split
+  Worker-->>Client: draft requests to check
+  Client->>API: create requests (client owner confirms)
+  Team->>API: PM approves and assigns
+  Team->>GitHub: commit "TK-12 fix coupon"
+  GitHub->>API: signed webhook
+  API->>Worker: job: link and move
+  Worker-->>Web: card moves live (In progress, In review, Done)
+  Client->>API: accept, or reopen with a reason and screenshots
+  Team->>API: release notes for the client
 ```
 
 ```
@@ -102,7 +132,7 @@ apps/
   api/      Express 5: routes → controllers → services → models (Mongoose); queue drivers
   worker/   Job handlers (email, OCR, feedback intake, GitHub, embeddings, assistant); combined
             API+worker entry for free hosting
-  mcp/      Placeholder; the MCP server comes in Phase 8
+  mcp/      MCP server (official SDK, stdio): 9 tools and 2 resources over the API, no data of its own
 packages/
   shared/   Zod schemas, DTO types, roles, the permission map, phone/INR/date helpers
 e2e/        Playwright tests (desktop + 360 px phone)
@@ -110,7 +140,8 @@ e2e/        Playwright tests (desktop + 360 px phone)
 
 Key design choices:
 
-- **One permission map** ([packages/shared/src/permissions.ts](packages/shared/src/permissions.ts)), used by the API now and by sockets, jobs and MCP tools later. Tests cover every row of the matrix in the spec.
+- **One permission map** ([packages/shared/src/permissions.ts](packages/shared/src/permissions.ts)), used by the API, sockets, jobs and (through the API) the MCP server. A test walks every row for every role through the real API and compares the result with the map ([permission-matrix.test.ts](apps/api/test/permission-matrix.test.ts)).
+- **MCP is just another API client.** The MCP server holds no data and no rights of its own: it sends the person's personal access token to the normal API, which applies the same rules as for the web app, plus an allow-list of the endpoints tokens may use.
 - **No roles in tokens.** Access is checked against the database on every request, so removing someone from a project takes effect immediately.
 - **Allow-list serializers.** Responses are built field by field, so password hashes or commercial data can never leak by accident.
 - **Transactions** for multi-document writes, such as creating a user, their workspace and the owner membership. That's why the local database runs as a single-node replica set.
@@ -139,11 +170,12 @@ Open http://localhost:5173.
 | --- | --- |
 | `npm run dev` | Database, API, worker and web app with live reload |
 | `npm run db` | Only the local database |
+| `npm run seed` | Demo agency, project, people and requests in the local database (prints the sign-ins) |
 | `npm run lint` | ESLint (type-aware, React hooks and React Compiler rules), no warnings allowed |
 | `npm run typecheck` | TypeScript `strict` for every package |
 | `npm test` | Unit and API tests (Vitest, Supertest, in-memory MongoDB replica set) |
-| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), GitHub connect → linking → live moves (fake GitHub, signed webhooks), the assistant (questions, daily reports, an AI-suggested link confirmed), the client portal (progress, reopen with a screenshot, @mentions, release notes, the map), and phone layouts |
-| `npm run build` | Production builds of web, API and worker |
+| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), GitHub connect → linking → live moves (fake GitHub, signed webhooks), the assistant (questions, daily reports, an AI-suggested link confirmed), the client portal (progress, reopen with a screenshot, @mentions, release notes, the map), a token created in the browser driving the real MCP server, and phone layouts |
+| `npm run build` | Production builds of web, API, worker and the MCP server |
 | `npm run check` | Lint + typecheck + tests |
 
 To run the queue on Redis instead of MongoDB, run `docker compose up -d redis` and set `QUEUE_DRIVER=bullmq`.
@@ -167,6 +199,39 @@ Screenshots are stored in MongoDB by default. To use Cloudinary's free tier, set
 
 Without these settings the Code tab says GitHub is not set up, and everything else works as before.
 
+**Demo data.** With the database running (`npm run db` or `npm run dev`), run `npm run seed`. It creates the agency *Verma Digital* with the project *Shopkart*: a workspace owner, a tech lead, two developers, a client owner and a client member (all with the password `DemoTeevra2026`), two meetings, requests in every column, comments, a mention, a reopened request, a paid change, an internal task, published release notes and code for the 3D map. It runs only against a local database and does nothing if the demo agency already exists. [docs/DEMO.md](docs/DEMO.md) is a walkthrough script for a demo video.
+
+**AI assistants (MCP).** Build the server once with `npm run build -w @teevrakarya/mcp`. In Teevrakarya, open **Account → AI assistants**, create a token (read-only or read-write), and paste the configuration it shows into Claude Desktop (*Settings → Developer → Edit config*), VS Code or Cursor:
+
+```json
+{
+  "mcpServers": {
+    "teevrakarya": {
+      "command": "node",
+      "args": ["/path/to/teevrakarya/apps/mcp/dist/index.js"],
+      "env": {
+        "TEEVRAKARYA_URL": "http://localhost:5173",
+        "TEEVRAKARYA_TOKEN": "tkp_..."
+      }
+    }
+  }
+}
+```
+
+| Tool | What it does | Token |
+| --- | --- | --- |
+| `list_projects` | Your projects, your role in each, their ids | read |
+| `list_my_requests` | Team: work assigned to you. Clients: requests you sent | read |
+| `get_request` | Details, done-when checks, readable comments, linked code (summary for clients) | read |
+| `get_progress` | Progress per meeting and what waits for you | read |
+| `write_daily_report` | Today's priorities or progress for your role | read |
+| `update_status` | Move a request (your role decides which moves) | read-write |
+| `add_comment` | Shared or team-only comment | read-write |
+| `link_commit` | Link a commit or pull request in a connected repository | read-write |
+| `draft_requests_from_notes` | Notes → draft requests for you to check in the web app | read-write |
+
+Resources: `teevrakarya://projects/{id}/summary` and `teevrakarya://projects/{id}/report/today`. Write tools are marked as such, so assistants ask before using them. `TEEVRAKARYA_URL` must be `https://` except for localhost.
+
 ## Security
 
 Each item below is enforced on the server and covered by tests:
@@ -188,6 +253,7 @@ Each item below is enforced on the server and covered by tests:
 - **Comment screenshots:** only on your own comment, within an hour, at most three, behind the upload rate limit. Same byte checks and re-encoding as feedback, then an OCR check in the worker. Each viewer gets their own signed links: files still being checked open only for the author and PMs, held-back files only for PMs. Removing the comment deletes the files and stops their links.
 - **Mentions and replies:** mentions are filtered on the server to people who may read the comment. Anyone else is dropped silently, so mentions never reveal who is in a project. Replies keep their thread's visibility, and a client can't even address a team-only thread (404).
 - **Release notes and the map:** drafts are PM-only (anyone else gets 404) and built from client-visible requests only. Publishing re-checks that every request can still be shown, and published notes are immutable. The map strips commits and files for clients and respects developers' repository limits.
+- **Personal access tokens (MCP):** 32 random bytes, shown once and stored only as a SHA-256 hash. Read-only or read-write, optionally limited to some projects (others answer 404), 30-day expiry, revocable, at most 10 active. A password change or reset ends them all, and account deletion removes them. Tokens can call only an allow-list of endpoints, so they can never touch accounts, passwords, sessions, tokens, invites or settings, and a read-only token can't change anything. Every call, allowed or refused, is recorded for the owner to see. Changes are audited "via MCP", there is a per-token rate limit, and tokens never open live (Socket.io) connections. The MCP server sends its token only over HTTPS (or to localhost).
 - **Logs:** the audit and security logs are append-only at the application level. In production, also give the database user insert-only rights on them.
 
 ## Deploy (free tiers)

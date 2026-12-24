@@ -55,6 +55,8 @@ const envSchema = z
     RATE_LIMIT_ASSISTANT: z.coerce.number().int().positive().default(40),
     /** Assistant answers per project per hour: each one may call the AI provider. */
     AI_ASK_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(100),
+    /** Calls per personal access token (MCP server) per 15 minutes. */
+    RATE_LIMIT_MCP: z.coerce.number().int().positive().default(300),
     ...storageEnvShape,
     ...githubEnvShape,
     ...embeddingsEnvShape,

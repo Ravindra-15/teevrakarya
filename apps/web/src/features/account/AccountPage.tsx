@@ -49,6 +49,7 @@ import { useAuth, useCurrentUser } from '@/features/auth/use-auth';
 import { useFormatters } from '@/hooks/use-formatters';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { api, apiDownload } from '@/lib/api';
+import { McpTokensCard } from './McpTokensCard';
 import { applyFieldErrors, errorMessage, isApiError } from '@/lib/errors';
 
 export function AccountPage() {
@@ -61,6 +62,7 @@ export function AccountPage() {
         <TabsList className="w-full sm:w-auto">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="security">Security</TabsTrigger>
+          <TabsTrigger value="assistants">AI assistants</TabsTrigger>
           <TabsTrigger value="privacy">Privacy &amp; data</TabsTrigger>
         </TabsList>
         <TabsContent value="profile" className="grid gap-6">
@@ -71,6 +73,9 @@ export function AccountPage() {
         <TabsContent value="security" className="grid gap-6">
           <PasswordCard user={user} />
           <SessionsCard />
+        </TabsContent>
+        <TabsContent value="assistants" className="grid gap-6">
+          <McpTokensCard />
         </TabsContent>
         <TabsContent value="privacy" className="grid gap-6">
           <PrivacyCard user={user} />

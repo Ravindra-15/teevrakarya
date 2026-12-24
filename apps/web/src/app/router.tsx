@@ -1,7 +1,7 @@
 import { Navigate, createBrowserRouter } from 'react-router';
 import { FullPageLoader } from '@/components/common/FullPageLoader';
 import { GuestOnly, RequireAuth } from '@/features/auth/guards';
-import { RouteErrorPage } from '@/pages/InfoPages';
+import { RouteErrorPage } from '@/pages/RouteErrorPage';
 import { LandingPage } from '@/pages/LandingPage';
 import { Root } from './Root';
 

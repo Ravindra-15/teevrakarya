@@ -2,11 +2,22 @@
   "name": "@teevrakarya/mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "Teevrakarya MCP server (built in Phase 8). Calls the API with a personal token; holds no data.",
+  "description": "Teevrakarya MCP server: lets AI assistants work with your projects through the API, with your personal access token. Holds no data.",
   "author": "Ravindra Kumar",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "teevrakarya-mcp": "dist/index.js"
+  },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "build": "node ../../scripts/build-node.mjs src/index.ts dist/index.js",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@teevrakarya/shared": "^0.1.0",
+    "zod": "^4.6.7"
   }
 }

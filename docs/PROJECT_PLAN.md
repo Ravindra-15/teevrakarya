@@ -226,17 +226,25 @@ Teevrakarya ships an MCP server so MCP-compatible assistants (Claude Desktop, VS
 
 | Tool | What it does | Allowed roles |
 | --- | --- | --- |
-| `list_my_requests` | Requests assigned to me, with status | Team roles |
+| `list_projects` | My projects, my role in each, their ids | All roles |
+| `list_my_requests` | Requests assigned to me (clients: requests I sent), with status | All roles |
 | `get_request` | One request with comments, repos, linked commits | Anyone who can see it |
 | `get_progress` | Done/pending per meeting or repo | All roles |
 | `update_status` | Move a request | PM, tech lead, assigned developer |
 | `add_comment` | Comment (team-only or shared) | All; team-only for team |
 | `link_commit` | Link a commit to a request | PM, tech lead, developer |
 | `draft_requests_from_notes` | Notes → draft requests | PM, client owner, client member |
-| `write_daily_report` | Today's priorities/progress | PM, tech lead |
+| `write_daily_report` | Today's priorities/progress | All roles (shaped by role, as decided in Phase 6) |
 
 Resources: project summary, today's report.
 Safety: personal tokens (hashed, read-only or read-write, 30-day expiry, revocable); write tools flagged so assistants confirm; per-token rate limit; every call logged "via MCP".
+
+**Decided in Phase 8:**
+- **Transport:** stdio (Claude Desktop, VS Code, Cursor start it as a local process with `TEEVRAKARYA_URL` and `TEEVRAKARYA_TOKEN`). The server sends the token only over HTTPS, or to localhost.
+- **Tokens:** `tkp_` + 32 random bytes; only the SHA-256 hash and the first characters (to recognise it) are stored. Created on the Account page by a verified user, at most 10 active; optional project limit (only projects the owner can open; other projects answer 404 and are left out of the project list). Read-only tokens may read and write private daily reports; read-write tokens may also move cards, comment, link code and send notes as feedback. A password change or reset revokes all tokens; account deletion deletes them; they appear in the data export without their secret.
+- **Allow-list:** a token may call only the endpoints its tools need (projects, requests, comments, code, meetings, progress, release notes, repositories, feedback, assistant reports). Everything else, including accounts, sessions, tokens, invites, workspaces and settings, is refused with 403 whatever the owner's role. The normal permission checks then apply on top.
+- **Accountability:** every call with a token, allowed or refused, is stored for 90 days and shown in the token's activity; changes are audited `via: mcp` and shown "via MCP" in the history; refused, expired or revoked tokens are logged in the security log; 300 calls per token per 15 minutes by default (`RATE_LIMIT_MCP`).
+- **Drafts stay drafts:** `draft_requests_from_notes` sends the notes as feedback and returns the drafts with a link; only the author turns drafts into requests, in the web app.
 
 ---
 
@@ -341,7 +349,8 @@ Later phases:
 - `ReplyCache` *(Phase 6)* — key (SHA-256 of prompt version, provider, model and prompt), reply (only replies that passed validation), provider, model; deleted after 7 days.
 - `WebhookDelivery` — deliveryId (unique), event, action?, installationId?, githubRepoId?, payload (cleared once processed), status (queued/processed/ignored/failed), error?, receivedAt (expires after 90 days), processedAt?.
 - `ReleaseNote` *(Phase 7)* — projectId, workspaceId, title, intro, from, to (calendar dates), status (draft/published), items[] (requestId, key, type, line), source (template/ai), polishing, polishError?, createdBy, publishedBy?, publishedAt?, version.
-- `McpToken` — userId, name, hash, scope, expiresAt, revokedAt?.
+- `McpToken` *(Phase 8)* — userId, name, tokenHash (SHA-256, unique), hint, scope (read/write), projectIds[] (empty = all), expiresAt (30 days), lastUsedAt?, revokedAt?, revokedReason?.
+- `McpCall` *(Phase 8)* — tokenId, userId, method, path, status, at; deleted after 90 days.
 - `Notification` — userId, type, payload, readAt?.
 
 ---

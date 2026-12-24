@@ -85,8 +85,18 @@ export function createApp(deps: AppDeps): Express {
   });
 
   const services = createServices(deps);
-  const auth = createAuthMiddleware({ env, sessions: services.sessions });
-  app.use('/api/v1', limiters.global, createApiRouter({ services, env, limiters, auth }));
+  const auth = createAuthMiddleware({
+    env,
+    sessions: services.sessions,
+    mcpTokens: services.mcpTokens,
+    logger,
+  });
+  app.use(
+    '/api/v1',
+    limiters.global,
+    limiters.mcp,
+    createApiRouter({ services, env, limiters, auth }),
+  );
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));

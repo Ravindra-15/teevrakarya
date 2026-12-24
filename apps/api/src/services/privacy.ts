@@ -7,6 +7,7 @@ import { AiAnswer } from '../models/assistant.model';
 import { AuditEvent } from '../models/events.model';
 import { Feedback, Upload } from '../models/feedback.model';
 import { Invite } from '../models/invite.model';
+import { McpCall, McpToken } from '../models/mcp.model';
 import { Project, ProjectMembership } from '../models/project.model';
 import { Comment } from '../models/request.model';
 import { RefreshToken, Session } from '../models/session.model';
@@ -31,6 +32,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
         uploads,
         answers,
         comments,
+        tokens,
       ] = await Promise.all([
         WorkspaceMembership.find({ userId: user._id }),
         ProjectMembership.find({ userId: user._id }),
@@ -43,6 +45,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
         ),
         AiAnswer.find({ userId: user._id }).sort({ createdAt: -1 }).limit(500),
         Comment.find({ authorId: user._id, deletedAt: null }).sort({ createdAt: -1 }).limit(1000),
+        McpToken.find({ userId: user._id }).sort({ createdAt: -1 }).limit(200),
       ]);
       const workspaces = await Workspace.find({
         _id: {
@@ -123,6 +126,15 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
           screenshots: uploads
             .filter((u) => u.commentId?.equals(comment._id))
             .map((u) => ({ name: u.name, bytes: u.bytes, uploadedAt: u.createdAt.toISOString() })),
+        })),
+        // Never the token itself or its hash: only what it was and when it was used.
+        personalAccessTokens: tokens.map((token) => ({
+          name: token.name,
+          scope: token.scope,
+          createdAt: token.createdAt.toISOString(),
+          expiresAt: token.expiresAt.toISOString(),
+          lastUsedAt: token.lastUsedAt?.toISOString() ?? null,
+          revokedAt: token.revokedAt?.toISOString() ?? null,
         })),
         assistant: answers.map((answer) => ({
           project: projectName.get(answer.projectId.toString()) ?? 'Unknown',
@@ -206,6 +218,8 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
           { session },
         );
         await EmailToken.deleteMany({ userId: user._id }, { session });
+        await McpToken.deleteMany({ userId: user._id }, { session });
+        await McpCall.deleteMany({ userId: user._id }, { session });
         await RefreshToken.deleteMany({ userId: user._id }, { session });
         await sessions.revokeAll(user.id, 'account_deleted', { session });
 

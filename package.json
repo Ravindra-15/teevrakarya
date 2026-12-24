@@ -19,7 +19,7 @@
     "dev:worker": "npm run dev -w @teevrakarya/worker",
     "dev:web": "npm run dev -w @teevrakarya/web",
     "db": "npm run db -w @teevrakarya/api",
-    "build": "npm run build -w @teevrakarya/web && npm run build -w @teevrakarya/api && npm run build -w @teevrakarya/worker",
+    "build": "npm run build -w @teevrakarya/web && npm run build -w @teevrakarya/api && npm run build -w @teevrakarya/worker && npm run build -w @teevrakarya/mcp",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
@@ -27,7 +27,8 @@
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "playwright test",
-    "check": "npm run lint && npm run typecheck && npm test"
+    "check": "npm run lint && npm run typecheck && npm test",
+    "seed": "npm run seed -w @teevrakarya/worker"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

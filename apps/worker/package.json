@@ -14,7 +14,8 @@
     "start": "node dist/index.js",
     "start:combined": "node dist/combined.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed": "tsx src/seed-demo.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

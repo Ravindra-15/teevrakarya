@@ -1,9 +1,10 @@
 import { PRIVACY_NOTICE_VERSION, formatDate } from '@teevrakarya/shared';
-import { Compass, Globe2 } from 'lucide-react';
+import { Globe2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
+import { Link } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { usePageTitle } from '@/hooks/use-page-title';
+import { NotFoundContent } from './NotFoundContent';
 import { TextPage } from './PublicLayout';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -190,34 +191,6 @@ export function NotFoundPage() {
   return (
     <TextPage>
       <NotFoundContent />
-    </TextPage>
-  );
-}
-
-function NotFoundContent({ message }: { message?: string }) {
-  return (
-    <div className="flex flex-col items-center gap-6 text-center">
-      <Compass className="size-12 text-muted-foreground" aria-hidden="true" />
-      <h1 className="text-3xl font-semibold tracking-tight">
-        {message ?? 'We couldn’t find that page'}
-      </h1>
-      <p className="text-muted-foreground">
-        The link may be old, or you may not have access to it.
-      </p>
-      <Button asChild>
-        <Link to="/">Go home</Link>
-      </Button>
-    </div>
-  );
-}
-
-/** Shown if a page crashes. No technical details reach the screen. */
-export function RouteErrorPage() {
-  const error = useRouteError();
-  const notFound = isRouteErrorResponse(error) && error.status === 404;
-  return (
-    <TextPage>
-      <NotFoundContent message={notFound ? undefined : 'Something went wrong on this page'} />
     </TextPage>
   );
 }

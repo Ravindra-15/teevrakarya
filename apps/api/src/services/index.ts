@@ -12,6 +12,7 @@ import { createGithubService } from './github';
 import { createGoogleAuthService } from './google';
 import { createHistoryService } from './history';
 import { createInviteService } from './invites';
+import { createMcpTokenService } from './mcp-tokens';
 import { createMeetingService } from './meetings';
 import { createNotificationService } from './notifications';
 import { createNotifier } from './notifier';
@@ -56,6 +57,7 @@ export function createServices(deps: AppDeps) {
   const sessions = createSessionService({ env: deps.env, realtime });
   const notifications = createNotificationService({ ...deps, realtime });
   const store = deps.store ?? createFileStore(deps.env);
+  const mcpTokens = createMcpTokenService();
   const requests = createRequestService({
     realtime,
     notifications,
@@ -85,7 +87,7 @@ export function createServices(deps: AppDeps) {
         return result;
       },
     },
-    auth: createAuthService({ notifier, sessions }),
+    auth: createAuthService({ notifier, sessions, mcpTokens }),
     profile: createProfileService(),
     google: createGoogleAuthService({ env: deps.env, verifier: deps.googleVerifier, realtime }),
     invites: createInviteService({ notifier, realtime }),
@@ -110,6 +112,7 @@ export function createServices(deps: AppDeps) {
       logger: deps.logger,
     }),
     meetings: createMeetingService({ realtime }),
+    mcpTokens,
     portal: createPortalService(),
     releases: createReleaseService({ queue: deps.queue, realtime, notifications }),
     history: createHistoryService(),

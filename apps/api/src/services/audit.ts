@@ -53,7 +53,10 @@ export type SecurityEventType =
   | 'account.deleted'
   | 'github.webhook_signature_invalid'
   | 'github.state_mismatch'
-  | 'github.installation_mismatch';
+  | 'github.installation_mismatch'
+  | 'mcp_token.created'
+  | 'mcp_token.revoked'
+  | 'mcp_token.invalid';
 
 /** Security log, kept for DPDP breach logging and investigations. */
 export async function logSecurityEvent(

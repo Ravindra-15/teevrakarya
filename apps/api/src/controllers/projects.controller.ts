@@ -11,7 +11,11 @@ export function createProjectsController({ services }: { services: Services }) {
   const { projects, invites } = services;
   return {
     list: async (req: Request, res: Response) => {
-      res.json({ projects: await projects.listMine(getAuth(req).userId) });
+      const { userId, mcp } = getAuth(req);
+      const mine = await projects.listMine(userId);
+      // A personal access token limited to some projects lists only those.
+      const allowed = mcp?.projectIds.length ? new Set(mcp.projectIds) : null;
+      res.json({ projects: allowed ? mine.filter((project) => allowed.has(project.id)) : mine });
     },
 
     get: async (req: Request, res: Response) => {
