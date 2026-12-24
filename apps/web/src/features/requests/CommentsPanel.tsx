@@ -1,10 +1,13 @@
 import {
   PROJECT_ROLE_LABELS,
+  canReadComment,
+  canViewRequest,
   type CommentDto,
   type CommentVisibility,
+  type PersonRef,
   type RequestDto,
 } from '@teevrakarya/shared';
-import { Loader2, Lock, Pencil, Send, Trash2 } from 'lucide-react';
+import { Loader2, Lock, MessageSquareReply, Pencil, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -16,39 +19,209 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormatters } from '@/hooks/use-formatters';
 import { errorMessage } from '@/lib/errors';
-import { useAddComment, useComments, useDeleteComment, useEditComment } from './queries';
+import { useProjectContext } from '../projects/project-context';
+import { useProjectMembers } from '../projects/queries';
+import { keptMentions, mentionParts, releaseShots, type PickedShot } from './mention-utils';
+import { MentionTextarea, type MentionCandidate } from './MentionTextarea';
+import {
+  useAddComment,
+  useAttachScreenshots,
+  useComments,
+  useDeleteComment,
+  useEditComment,
+  useReleaseAttachment,
+} from './queries';
+import { CommentScreenshots, ScreenshotPicker } from './Screenshots';
 
-function CommentItem({
-  comment,
-  onEdit,
-  onDelete,
+/** People who could read a comment with this visibility on this request (the server checks again). */
+function useMentionCandidates(
+  projectId: string,
+  request: RequestDto,
+  visibility: CommentVisibility,
+): MentionCandidate[] {
+  const members = useProjectMembers(projectId);
+  return (members.data ?? [])
+    .filter(
+      (member) =>
+        !member.isYou &&
+        canReadComment(member.role, visibility) &&
+        canViewRequest(member.role, request.internal),
+    )
+    .map((member) => ({
+      id: member.userId,
+      name: member.name,
+      detail: PROJECT_ROLE_LABELS[member.role],
+    }));
+}
+
+function CommentBody({ comment }: { comment: CommentDto }) {
+  return (
+    <p className="mt-1 text-sm wrap-break-word whitespace-pre-wrap">
+      {mentionParts(comment.body, comment.mentions).map((part, index) =>
+        part.person ? (
+          <span
+            key={index}
+            className="rounded-sm bg-accent px-0.5 font-medium text-accent-foreground"
+          >
+            {part.text}
+          </span>
+        ) : (
+          <span key={index}>{part.text}</span>
+        ),
+      )}
+    </p>
+  );
+}
+
+/** Writes a comment or a reply, with @mentions and up to three screenshots. */
+function CommentComposer({
+  projectId,
+  request,
+  visibility,
+  parentId,
+  onDone,
+  autoFocus,
 }: {
-  comment: CommentDto;
-  onEdit: (body: string) => Promise<unknown>;
-  onDelete: () => void;
+  projectId: string;
+  request: RequestDto;
+  visibility: CommentVisibility;
+  parentId?: string;
+  onDone?: () => void;
+  autoFocus?: boolean;
 }) {
-  const { dateTime } = useFormatters();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(comment.body);
-  const [saving, setSaving] = useState(false);
-  const name = comment.author?.name ?? 'Deleted user';
+  const add = useAddComment(projectId, request.key);
+  const attach = useAttachScreenshots(projectId, request.key);
+  const candidates = useMentionCandidates(projectId, request, visibility);
+  const [draft, setDraft] = useState('');
+  const [picked, setPicked] = useState<PersonRef[]>([]);
+  const [shots, setShots] = useState<PickedShot[]>([]);
+  const sending = add.isPending || attach.isPending;
+  const label = parentId ? 'Reply' : visibility === 'team' ? 'Team-only comment' : 'Comment';
 
-  async function save() {
-    if (!draft.trim()) return;
-    setSaving(true);
+  async function send() {
+    const body = draft.trim();
+    if (!body || sending) return;
     try {
-      await onEdit(draft.trim());
-      setEditing(false);
+      const { comment } = await add.mutateAsync({
+        body,
+        visibility,
+        ...(parentId ? { parentId } : {}),
+        mentions: keptMentions(body, picked),
+      });
+      setDraft('');
+      setPicked([]);
+      const files = shots.map((shot) => shot.file);
+      releaseShots(shots);
+      setShots([]);
+      onDone?.();
+      if (files.length) {
+        try {
+          await attach.mutateAsync({ commentId: comment.id, files });
+        } catch (error) {
+          toast.error(
+            `Your comment was sent, but the screenshots were not: ${errorMessage(error)}`,
+          );
+        }
+      }
     } catch (error) {
       toast.error(errorMessage(error));
-    } finally {
-      setSaving(false);
     }
   }
 
   return (
-    <li className="flex gap-3">
-      <UserAvatar name={name} className="size-8" />
+    <div className="grid gap-2">
+      <MentionTextarea
+        value={draft}
+        onValueChange={setDraft}
+        candidates={candidates}
+        onMention={(person) =>
+          setPicked((list) => (list.some((p) => p.id === person.id) ? list : [...list, person]))
+        }
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void send();
+        }}
+        rows={parentId ? 2 : 3}
+        maxLength={5000}
+        autoFocus={autoFocus}
+        placeholder={
+          parentId
+            ? 'Write a reply… Type @ to mention someone.'
+            : visibility === 'team'
+              ? 'Write a note for the team… Type @ to mention someone.'
+              : 'Write a comment… Type @ to mention someone.'
+        }
+        aria-label={label}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ScreenshotPicker value={shots} onChange={setShots} disabled={sending} />
+        <div className="flex items-center gap-2">
+          <span className="hidden text-xs text-muted-foreground sm:inline">
+            Ctrl + Enter to send
+          </span>
+          {onDone ? (
+            <Button size="sm" variant="ghost" onClick={onDone}>
+              Cancel
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={() => void send()} disabled={sending || !draft.trim()}>
+            {sending ? <Loader2 className="animate-spin" /> : <Send />}
+            {parentId ? 'Reply' : 'Send'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CommentItem({
+  projectId,
+  request,
+  comment,
+  canRelease,
+  onDelete,
+  onReply,
+}: {
+  projectId: string;
+  request: RequestDto;
+  comment: CommentDto;
+  canRelease: boolean;
+  onDelete: () => void;
+  onReply?: () => void;
+}) {
+  const { dateTime } = useFormatters();
+  const edit = useEditComment(projectId, request.key);
+  const attach = useAttachScreenshots(projectId, request.key);
+  const release = useReleaseAttachment(projectId, request.key);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(comment.body);
+  const [shots, setShots] = useState<PickedShot[]>([]);
+  const name = comment.author?.name ?? 'Deleted user';
+
+  async function save() {
+    if (!draft.trim()) return;
+    try {
+      await edit.mutateAsync({ commentId: comment.id, body: draft.trim() });
+      setEditing(false);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
+  async function upload(next: PickedShot[]) {
+    if (next.length === 0) return;
+    try {
+      await attach.mutateAsync({ commentId: comment.id, files: next.map((shot) => shot.file) });
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      releaseShots(next);
+      setShots([]);
+    }
+  }
+
+  return (
+    <div className="flex gap-3">
+      <UserAvatar name={name} className={comment.parentId ? 'size-7' : 'size-8'} />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span className="font-medium">{name}</span>
@@ -74,8 +247,12 @@ function CommentItem({
               aria-label="Edit comment"
             />
             <div className="flex gap-2">
-              <Button size="sm" onClick={() => void save()} disabled={saving || !draft.trim()}>
-                {saving ? <Loader2 className="animate-spin" /> : null}
+              <Button
+                size="sm"
+                onClick={() => void save()}
+                disabled={edit.isPending || !draft.trim()}
+              >
+                {edit.isPending ? <Loader2 className="animate-spin" /> : null}
                 Save
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
@@ -84,10 +261,22 @@ function CommentItem({
             </div>
           </div>
         ) : (
-          <p className="mt-1 text-sm wrap-break-word whitespace-pre-wrap">{comment.body}</p>
+          <>
+            <CommentBody comment={comment} />
+            <CommentScreenshots
+              attachments={comment.attachments}
+              canRelease={canRelease}
+              onRelease={(uploadId) => release.mutateAsync({ commentId: comment.id, uploadId })}
+            />
+          </>
         )}
-        {!comment.deleted && !editing && (comment.canEdit || comment.canDelete) ? (
-          <div className="mt-1 flex gap-1">
+        {!comment.deleted && !editing ? (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {onReply ? (
+              <Button size="xs" variant="ghost" onClick={onReply}>
+                <MessageSquareReply /> Reply
+              </Button>
+            ) : null}
             {comment.canEdit ? (
               <Button
                 size="xs"
@@ -105,44 +294,50 @@ function CommentItem({
                 <Trash2 /> Remove
               </Button>
             ) : null}
+            {comment.canAttach ? (
+              attach.isPending ? (
+                <span className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
+                  <Loader2 className="size-3 animate-spin" aria-hidden="true" /> Uploading…
+                </span>
+              ) : (
+                <ScreenshotPicker
+                  value={shots}
+                  size="xs"
+                  max={3 - comment.attachments.length}
+                  onChange={(next) => {
+                    setShots(next);
+                    void upload(next);
+                  }}
+                />
+              )
+            ) : null}
           </div>
         ) : null}
       </div>
-    </li>
+    </div>
   );
 }
 
-/** Shared comments for everyone; team-only comments only exist for team roles (the API never sends them to clients). */
+/**
+ * Shared comments for everyone; team-only comments exist only for team roles (the API never sends
+ * them to clients). One level of replies, @mentions and screenshots.
+ */
 export function CommentsPanel({ projectId, request }: { projectId: string; request: RequestDto }) {
+  const { project } = useProjectContext();
   const comments = useComments(projectId, request.key);
-  const add = useAddComment(projectId, request.key);
-  const edit = useEditComment(projectId, request.key);
   const remove = useDeleteComment(projectId, request.key);
   const [tab, setTab] = useState<CommentVisibility>('shared');
-  const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CommentDto | null>(null);
 
   const canWrite = tab === 'team' ? request.can.commentTeam : request.can.commentShared;
+  const canRelease = project.permissions.includes('comment.moderate');
   const all = comments.data ?? [];
-  const visible = all.filter((comment) => comment.visibility === tab);
-  const teamCount = all.filter(
-    (comment) => comment.visibility === 'team' && !comment.deleted,
-  ).length;
-  const sharedCount = all.filter(
-    (comment) => comment.visibility === 'shared' && !comment.deleted,
-  ).length;
-
-  function send() {
-    const body = draft.trim();
-    if (!body) return;
-    add.mutate(
-      { body, visibility: tab },
-      {
-        onSuccess: () => setDraft(''),
-        onError: (error) => toast.error(errorMessage(error)),
-      },
-    );
-  }
+  const inTab = all.filter((comment) => comment.visibility === tab);
+  const threads = inTab.filter((comment) => !comment.parentId);
+  const repliesOf = (id: string) => inTab.filter((comment) => comment.parentId === id);
+  const countOf = (visibility: CommentVisibility) =>
+    all.filter((comment) => comment.visibility === visibility && !comment.deleted).length;
 
   return (
     <section aria-labelledby="comments-heading" className="grid gap-4">
@@ -151,11 +346,17 @@ export function CommentsPanel({ projectId, request }: { projectId: string; reque
           Comments
         </h3>
         {request.can.commentTeam ? (
-          <Tabs value={tab} onValueChange={(value) => setTab(value as CommentVisibility)}>
+          <Tabs
+            value={tab}
+            onValueChange={(value) => {
+              setTab(value as CommentVisibility);
+              setReplyTo(null);
+            }}
+          >
             <TabsList>
-              <TabsTrigger value="shared">Shared ({sharedCount})</TabsTrigger>
+              <TabsTrigger value="shared">Shared ({countOf('shared')})</TabsTrigger>
               <TabsTrigger value="team">
-                <Lock aria-hidden="true" /> Team only ({teamCount})
+                <Lock aria-hidden="true" /> Team only ({countOf('team')})
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -175,49 +376,66 @@ export function CommentsPanel({ projectId, request }: { projectId: string; reque
         </div>
       ) : comments.isError ? (
         <ErrorState error={comments.error} onRetry={() => void comments.refetch()} />
-      ) : visible.length === 0 ? (
+      ) : threads.length === 0 ? (
         <p className="text-sm text-muted-foreground">No comments yet.</p>
       ) : (
-        <ul className="grid gap-4">
-          {visible.map((comment) => (
-            <CommentItem
-              key={comment.id}
-              comment={comment}
-              onEdit={(body) => edit.mutateAsync({ commentId: comment.id, body })}
-              onDelete={() => setDeleting(comment)}
-            />
-          ))}
+        <ul className="grid gap-5">
+          {threads.map((thread) => {
+            const replies = repliesOf(thread.id);
+            return (
+              <li key={thread.id} className="grid gap-3">
+                <CommentItem
+                  projectId={projectId}
+                  request={request}
+                  comment={thread}
+                  canRelease={canRelease}
+                  onDelete={() => setDeleting(thread)}
+                  {...(canWrite && !thread.deleted
+                    ? { onReply: () => setReplyTo((id) => (id === thread.id ? null : thread.id)) }
+                    : {})}
+                />
+                {replies.length || replyTo === thread.id ? (
+                  <ul className="ml-4 grid gap-3 border-l pl-4 sm:ml-11" aria-label="Replies">
+                    {replies.map((reply) => (
+                      <li key={reply.id}>
+                        <CommentItem
+                          projectId={projectId}
+                          request={request}
+                          comment={reply}
+                          canRelease={canRelease}
+                          onDelete={() => setDeleting(reply)}
+                        />
+                      </li>
+                    ))}
+                    {replyTo === thread.id ? (
+                      <li>
+                        <CommentComposer
+                          projectId={projectId}
+                          request={request}
+                          visibility={thread.visibility}
+                          parentId={thread.id}
+                          onDone={() => setReplyTo(null)}
+                          autoFocus
+                        />
+                      </li>
+                    ) : null}
+                  </ul>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
 
       {canWrite ? (
-        <div className="grid gap-2">
-          <Textarea
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) send();
-            }}
-            rows={3}
-            maxLength={5000}
-            placeholder={tab === 'team' ? 'Write a note for the team…' : 'Write a comment…'}
-            aria-label={tab === 'team' ? 'Team-only comment' : 'Comment'}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Ctrl + Enter to send</span>
-            <Button size="sm" onClick={send} disabled={add.isPending || !draft.trim()}>
-              {add.isPending ? <Loader2 className="animate-spin" /> : <Send />}
-              Send
-            </Button>
-          </div>
-        </div>
+        <CommentComposer key={tab} projectId={projectId} request={request} visibility={tab} />
       ) : null}
 
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
         title="Remove this comment?"
-        description="Its text is erased for everyone. A note shows that a comment was removed."
+        description="Its text and screenshots are erased for everyone. A note shows that a comment was removed."
         confirmLabel="Remove"
         destructive
         onConfirm={async () => {

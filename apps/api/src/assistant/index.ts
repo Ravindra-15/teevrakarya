@@ -4,3 +4,4 @@ export * from './embedder';
 export * from './processor';
 export * from './reports';
 export * from './vector-search';
+export * from './releases';

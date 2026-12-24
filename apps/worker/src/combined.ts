@@ -3,7 +3,13 @@
  * so production runs this; locally the two run separately with `npm run dev`.
  */
 import { scheduleCatchUps } from '@teevrakarya/api/github';
-import { createAiAdapter, createFileStore, createIntakeProcessor } from '@teevrakarya/api/intake';
+import { createReleasePolisher } from '@teevrakarya/api/assistant';
+import {
+  createAiAdapter,
+  createAttachmentChecker,
+  createFileStore,
+  createIntakeProcessor,
+} from '@teevrakarya/api/intake';
 import { loadDotEnv } from '@teevrakarya/api/load-dotenv';
 import { createQueue } from '@teevrakarya/api/queue';
 import {
@@ -50,6 +56,10 @@ const ai = createAiAdapter(workerEnv);
 registerJobs(queue, {
   mailer: createMailer(workerEnv, logger),
   logger,
+  portal: {
+    checkAttachments: createAttachmentChecker({ store, reader, realtime: api.realtime, logger }),
+    polishReleaseNote: createReleasePolisher({ ai, realtime: api.realtime, logger }),
+  },
   // Same process as the API: live updates go straight to Socket.io.
   processFeedback: createIntakeProcessor({
     store,

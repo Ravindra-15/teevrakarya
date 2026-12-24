@@ -114,6 +114,19 @@ export const router = createBrowserRouter([
                     }),
                   },
                   {
+                    path: 'map',
+                    lazy: async () => ({
+                      Component: (await import('@/features/map/MapPage')).MapPage,
+                    }),
+                  },
+                  {
+                    path: 'releases',
+                    lazy: async () => ({
+                      Component: (await import('@/features/releases/ReleaseNotesPage'))
+                        .ReleaseNotesPage,
+                    }),
+                  },
+                  {
                     path: 'assistant',
                     lazy: async () => ({
                       Component: (await import('@/features/assistant/AssistantPage')).AssistantPage,

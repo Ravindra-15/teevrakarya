@@ -23,6 +23,8 @@ const TABS: { to: string; label: string; end: boolean; permissions?: readonly st
   { to: 'board', label: 'Board', end: false },
   { to: 'feedback', label: 'Feedback', end: false, permissions: FEEDBACK_PERMISSIONS },
   { to: 'code', label: 'Code', end: false, permissions: CODE_PERMISSIONS },
+  { to: 'map', label: 'Map', end: false, permissions: ['progress.viewSummary'] },
+  { to: 'releases', label: 'Release notes', end: false, permissions: ['release.view'] },
   {
     to: 'assistant',
     label: 'Assistant',
@@ -126,7 +128,7 @@ export function ProjectLayout() {
                 end={tab.end}
                 className={({ isActive }) =>
                   cn(
-                    '-mb-px inline-flex h-10 items-center border-b-2 px-3 text-sm font-medium transition-colors',
+                    '-mb-px inline-flex h-10 items-center border-b-2 px-3 text-sm font-medium whitespace-nowrap transition-colors',
                     isActive
                       ? 'border-primary text-foreground'
                       : 'border-transparent text-muted-foreground hover:text-foreground',

@@ -17,8 +17,8 @@ Built for agencies in India; their clients and team members can join from anywhe
 | 4. AI intake | Notes, voice and screenshots → OCR → AI (or plain) drafts → author checks each | **Done** |
 | 5. GitHub tracking | GitHub App connect, multi-repo, signed webhooks, TK-n linking, automatic moves, catch-up | **Done** |
 | 6. AI matching and assistant | Embeddings, AI-suggested links, duplicates by meaning, ask-the-project, daily reports for WhatsApp | **Done** |
-| 7. Client portal and 3D map | Per-meeting progress, accept/reopen, release notes, 3D feature map | Next |
-| 8. MCP server and polish | MCP server with personal tokens, demo data, demo video | Planned |
+| 7. Client portal and 3D map | Progress per meeting, accept/reopen with notes and screenshots, replies and @mentions, release notes, 3D feature map | **Done** |
+| 8. MCP server and polish | MCP server with personal tokens, demo data, demo video | Next |
 
 ### What works today
 
@@ -66,6 +66,12 @@ Built for agencies in India; their clients and team members can join from anywhe
 - **Assistant:**
   - **Ask the project:** anyone in a project can ask in plain words ("Is the coupon bug fixed?"). The worker finds the requests that person may see, gives the AI only those facts, and keeps only citations to requests it was given. With AI off, the closest requests are shown instead. Answers are private to the person who asked, kept 30 days, and can be cleared.
   - **Daily reports:** "Today's priorities" and "Today's progress" are shaped by role: a PM sees what waits for approval, a client owner what waits for their confirmation, a developer their own work. They come as short points ready to copy or share on WhatsApp. The AI may rephrase the points, but a line naming any request outside the facts is rejected and the plain template is used.
+- **Client portal:**
+  - The Overview tab shows progress per meeting ("19 Dec demo: 2 of 3 done") as stacked bars, and what waits for each person: the client owner sees what to confirm and what is ready to check, a developer their own work, the PM what to approve and what is overdue. Paid changes and estimates appear for the PM and client owner only.
+  - The client owner accepts work with an optional note, or reopens it with a reason and up to three screenshots.
+- **Comments:** one level of replies, @mentions with a keyboard-friendly picker (the mentioned person is notified once, and only if they may read the comment), and up to three screenshots on your own comment within the hour. Comment screenshots go through the same checks as feedback: until the invoice check finishes only the author and PMs see them, and anything that looks like an invoice or bank document stays with the PM, who can release a false alarm.
+- **Release notes:** the PM builds client-friendly notes from the requests finished in a period (never internal tasks, code or money), rewords or removes lines, optionally lets AI polish the wording (used only if it keeps exactly the same requests), and publishes. Everyone in the project is notified and can copy the notes or share them on WhatsApp. Published notes can't be changed.
+- **3D feature map:** requests, repositories, commits and files as connected nodes (React Three Fiber), coloured by repository, with height showing progress. Click a node for its connections. Clients see requests and repositories only. The 3D view loads only when shown; small screens, weak devices and data saver start with a 2D list, which also serves keyboards and screen readers.
 - **UI:** responsive from 360 px phones to wide desktops, light and dark mode, keyboard accessible, with loading, empty and error states. Every page except the landing page loads on demand.
 
 ## Architecture
@@ -91,7 +97,8 @@ flowchart LR
 
 ```
 apps/
-  web/      React 19, Vite, Tailwind v4, shadcn/ui, TanStack Query, React Hook Form + Zod
+  web/      React 19, Vite, Tailwind v4, shadcn/ui, TanStack Query, React Hook Form + Zod,
+            React Three Fiber (3D map, loaded on demand)
   api/      Express 5: routes → controllers → services → models (Mongoose); queue drivers
   worker/   Job handlers (email, OCR, feedback intake, GitHub, embeddings, assistant); combined
             API+worker entry for free hosting
@@ -135,7 +142,7 @@ Open http://localhost:5173.
 | `npm run lint` | ESLint (type-aware, React hooks and React Compiler rules), no warnings allowed |
 | `npm run typecheck` | TypeScript `strict` for every package |
 | `npm test` | Unit and API tests (Vitest, Supertest, in-memory MongoDB replica set) |
-| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), GitHub connect → linking → live moves (fake GitHub, signed webhooks), the assistant (questions, daily reports, an AI-suggested link confirmed), and phone layouts |
+| `npm run test:e2e` | Playwright: onboarding, the request journey across four roles, live updates, feedback → drafts → requests (real OCR), GitHub connect → linking → live moves (fake GitHub, signed webhooks), the assistant (questions, daily reports, an AI-suggested link confirmed), the client portal (progress, reopen with a screenshot, @mentions, release notes, the map), and phone layouts |
 | `npm run build` | Production builds of web, API and worker |
 | `npm run check` | Lint + typecheck + tests |
 
@@ -178,6 +185,9 @@ Each item below is enforced on the server and covered by tests:
 - **GitHub App, not personal tokens:** read-only permissions, installation tokens that expire within an hour and live only in memory. Linking an installation needs a one-time state (bound to the person and project, 10 minutes) **and** GitHub confirming, with the person's own sign-in, that they can manage that installation, so a forged `installation_id` cannot claim someone else's repositories. Links to GitHub are built from the configured host, never taken from payloads.
 - **Assistant:** questions and reports run only in background jobs, which check the person's access again before answering. Limits apply per person and per project per hour. The AI gets only facts that person may see (built with the API's rules; internal tasks are removed again for clients), fenced as data. Replies are validated with Zod, citations outside the given facts are dropped, and only valid replies are cached (7 days). Answers are private to the person who asked, deleted after 30 days, and included in the data export.
 - **Suggested links:** team only, and a person always decides: leads on any request, developers on their own assigned work. Decisions are atomic (if two people decide at once, one gets a conflict) and audited. A rejected suggestion never comes back, and embeddings are never sent to the browser.
+- **Comment screenshots:** only on your own comment, within an hour, at most three, behind the upload rate limit. Same byte checks and re-encoding as feedback, then an OCR check in the worker. Each viewer gets their own signed links: files still being checked open only for the author and PMs, held-back files only for PMs. Removing the comment deletes the files and stops their links.
+- **Mentions and replies:** mentions are filtered on the server to people who may read the comment. Anyone else is dropped silently, so mentions never reveal who is in a project. Replies keep their thread's visibility, and a client can't even address a team-only thread (404).
+- **Release notes and the map:** drafts are PM-only (anyone else gets 404) and built from client-visible requests only. Publishing re-checks that every request can still be shown, and published notes are immutable. The map strips commits and files for clients and respects developers' repository limits.
 - **Logs:** the audit and security logs are append-only at the application level. In production, also give the database user insert-only rights on them.
 
 ## Deploy (free tiers)

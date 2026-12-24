@@ -53,6 +53,10 @@ export const PROJECT_PERMISSIONS = {
   'assistant.ask': PROJECT_ROLES,
   /** One-click daily reports (priorities, progress), shaped by role */
   'report.daily': PROJECT_ROLES,
+  /** Draft, polish and publish client-friendly release notes */
+  'release.manage': ['project_manager'],
+  /** Read published release notes */
+  'release.view': PROJECT_ROLES,
   /** Rename the project and edit its description */
   'project.update': ['project_manager'],
   /** See change history */

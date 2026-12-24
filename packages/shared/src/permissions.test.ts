@@ -145,6 +145,16 @@ const MATRIX: { row: string; permission: ProjectPermission; expected: Expect }[]
     permission: 'report.daily',
     expected: [true, true, true, true, true],
   },
+  {
+    row: 'Draft, polish and publish release notes',
+    permission: 'release.manage',
+    expected: [true, false, false, false, false],
+  },
+  {
+    row: 'Read published release notes',
+    permission: 'release.view',
+    expected: [true, true, true, true, true],
+  },
 ];
 
 describe('project permission matrix', () => {
@@ -175,6 +185,7 @@ describe('project permission matrix', () => {
       'progress.viewSummary',
       'assistant.ask',
       'report.daily',
+      'release.view',
       'members.view',
     ]);
   });

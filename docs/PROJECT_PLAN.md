@@ -129,6 +129,15 @@ Rules:
 - **Daily reports:** every project role (`report.daily`). *Today's priorities* starts with the person's own section (PM: waiting for approval; client owner: waiting for their confirmation and ready to check; developer: their assigned work; tech lead: in review; client member: their requests in progress), then overdue, due today, and urgent or high priority; at most 8 items a section, each request once. *Today's progress* lists what was accepted, done, reopened, moved to review, approved or created today in the viewer's timezone, and for the team how many commits were linked. Reports come from a template; the AI may rephrase them (at most 14 lines), but one line naming an unknown key rejects the whole reply. They are WhatsApp-ready (`*bold*` and bullets) with Copy and a `wa.me` share link.
 - **Limits:** 40 questions and reports per person per hour (`RATE_LIMIT_ASSISTANT`) and 100 per project per hour (`AI_ASK_PER_HOUR`); valid AI replies are cached for 7 days.
 
+**Client portal and 3D map (decided in Phase 7):**
+- **Progress portal (Overview):** counts per meeting (plus "Not from a meeting"): waiting, in progress, done, accepted; clients never count internal tasks. "Waiting for you" uses the same role rules as the daily report (client owner: to confirm, ready to check; PM: to approve; developer: their work; tech lead: in review; client member: their requests), plus overdue work, at most 8 each. Paid-change totals (count, hours, ₹) only for the PM and client owner. The latest published release notes are linked.
+- **Accepting and reopening:** accepting may carry a note, reopening needs a reason; both become a shared comment, and the move returns its id so up to three screenshots can be attached to it.
+- **Replies:** one level deep, on top-level comments only; a reply keeps its thread's visibility.
+- **Mentions:** the browser suggests people who can read the comment; the server keeps only project members whose role can read it (and see the request), drops anyone else silently, and stores them on the comment. Mentioned people get a "mentioned you" notification (and email) instead of the usual "new comment" one.
+- **Comment screenshots:** PNG, JPEG or WebP, 5 MB each, at most three per comment, added by the comment's author within an hour of writing it. Same byte checks and re-encoding as feedback. The `comment.check_attachments` job reads each file (Tesseract.js) and holds back anything that looks like an invoice or bank document (PMs only, PMs notified; a PM can release a false alarm); the text is never kept. Until checked, only the author and PMs can open them. Removing a comment deletes its screenshots. Comments and their screenshots are part of the data export.
+- **Release notes:** project managers only (`release.manage`); everyone reads published notes (`release.view`). A draft is built from client-visible requests that are done or accepted, with their finish date inside the period (up to 92 days, in the PM's timezone), grouped New / Improved / Fixed. The PM edits the title, intro and lines and may remove lines (never add requests). AI polishing runs in the worker and is used only if it returns exactly the same requests, one line each, with no other keys; if the draft was edited meanwhile, the PM's text wins. Publishing re-checks visibility, notifies everyone in the project (in-app and email), and freezes the notes.
+- **3D feature map:** `GET /map` returns nodes (requests, repositories, and for the team commits and files) and links, capped at 300 requests, 400 commits and 150 files. Clients get requests and repositories only; developers limited to some repositories see only those. The web app lays it out deterministically (repositories inside, requests on a ring near their repositories, height = progress, commits between, files under their repository) and draws it with React Three Fiber, loaded only when shown. Labels are plain HTML positioned from the 3D scene. Without WebGL, with data saver, on fewer than 4 cores or 4 GB, or on screens under 640 px, the 2D list is shown first (and is always one click away).
+
 ---
 
 ## 4. Money and commercial info
@@ -273,7 +282,10 @@ Safety: personal tokens (hashed, read-only or read-write, 30-day expiry, revocab
 | GitHub | PR closed without merge | Request stays in review; link marked "closed" |
 | GitHub | Events arrive late or out of order | A pull request keeps its newest state (by GitHub's `updated_at`; a merge is final); one repository's events are processed one at a time |
 | Requests | Needs two repos, one merged | Per-repo status; stays In review until all needed repos merged |
-| Requests | Client reopens finished work | Back to In progress with comment; reopen count tracked |
+| Requests | Client reopens finished work | Back to In progress with comment (and up to 3 screenshots); reopen count tracked |
+| Comments | Screenshot of an invoice on a comment | OCR check holds it back for PMs only; text never kept; PM can release a false alarm |
+| Comments | @mention of someone who can't read the comment | Dropped silently on the server; no notification, nothing revealed |
+| Release notes | Request archived or hidden after drafting | Dropped when publishing; published notes never change |
 | Requests | Two people edit the same card | Version field; second save gets "changed by someone else" |
 | Requests | Deleted after commits link to it | Archive, never hard-delete |
 | AI | Broken JSON | Zod rejects, retry once, then plain draft |
@@ -317,7 +329,7 @@ Later phases:
 - `Meeting` — projectId, title, date.
 - `Request` — projectId, key ("TK-12"), title, description, type, priority, status, assigneeIds[], repoIds[] (needed), perRepoStatus, meetingId?, isChange, estimate? (PM/client only), confirmedByClientAt?, acceptedAt?, reopenCount, archivedAt?, version, embedding.
 - `CodeLink` *(built as CommitLink's successor in Phase 5)* — requestId, repositoryId, kind (commit/pull_request), ref (SHA or PR number), state (linked/removed/open/merged/closed/dismissed/suggested), source (commit_message/pull_request/branch/manual), title, url, author, occurredAt, baseBranch?, linkedBy? (null = automatic).
-- `Comment` — requestId, authorId, body, visibility (team/shared), attachments[].
+- `Comment` — requestId, authorId, body, visibility (team/shared); Phase 7 added `parentId` (one level of replies) and `mentionIds[]`. Screenshots are `Upload` documents with `kind: attachment` and a `commentId`.
 - `Upload` — projectId, workspaceId, feedbackId, uploadedBy, kind ("screenshot"), name, storage (database/cloudinary), storageKey, mimeType, width, height, bytes, ocrStatus, ocrText? (financial details removed; never kept for flagged files), flaggedSensitive, sensitiveReasons[], releasedBy?, deletedAt?. *(Built in Phase 4: the URL is signed per viewer instead of stored.)*
 - `Feedback` *(Phase 4)* — projectId, workspaceId, meetingId?, authorId, authorRole, notes (redacted), redactions, status (queued/processing/ready/failed/cancelled), source (ai/plain), fallbackReason?, aiProvider?, aiModel?, drafts[] (title, description, type, suggested priority, doneWhen[], status pending/created/discarded, requestKey?, duplicateOf?), processedAt?.
 - `StoredFile` *(Phase 4)* — screenshot bytes for the database storage driver.
@@ -328,6 +340,7 @@ Later phases:
 - `AiAnswer` *(Phase 6)* — projectId, workspaceId, userId, role, kind (question/priorities/progress), question, status (queued/thinking/ready/failed), answer, sources[] (key, title), source (ai/search/template), provider?, model?, error?, readyAt?; deleted after 30 days.
 - `ReplyCache` *(Phase 6)* — key (SHA-256 of prompt version, provider, model and prompt), reply (only replies that passed validation), provider, model; deleted after 7 days.
 - `WebhookDelivery` — deliveryId (unique), event, action?, installationId?, githubRepoId?, payload (cleared once processed), status (queued/processed/ignored/failed), error?, receivedAt (expires after 90 days), processedAt?.
+- `ReleaseNote` *(Phase 7)* — projectId, workspaceId, title, intro, from, to (calendar dates), status (draft/published), items[] (requestId, key, type, line), source (template/ai), polishing, polishError?, createdBy, publishedBy?, publishedAt?, version.
 - `McpToken` — userId, name, hash, scope, expiresAt, revokedAt?.
 - `Notification` — userId, type, payload, readAt?.
 

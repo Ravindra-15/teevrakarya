@@ -84,6 +84,18 @@ export function describeEvent(event: HistoryEventDto): string {
       return `edited a comment on ${label}`;
     case 'comment.removed':
       return `removed a comment on ${label}`;
+    case 'comment.screenshots_added':
+      return `added ${count(after.count, 'screenshot', 'screenshots')} to a comment on ${label}`;
+    case 'release.drafted':
+      return `drafted release notes “${label}”`;
+    case 'release.edited':
+      return `edited the release notes draft “${label}”`;
+    case 'release.polish_requested':
+      return `asked AI to polish the release notes “${label}”`;
+    case 'release.published':
+      return `published release notes “${label}”`;
+    case 'release.deleted':
+      return `deleted the release notes draft “${label}”`;
     case 'meeting.created':
       return `added the meeting “${label}”`;
     case 'meeting.updated':

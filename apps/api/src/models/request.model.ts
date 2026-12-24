@@ -130,8 +130,12 @@ export interface IComment {
   requestId: Types.ObjectId;
   authorId: Types.ObjectId;
   authorRole: ProjectRole;
+  /** Replies point to the top-level comment they answer (one level). */
+  parentId: Types.ObjectId | null;
   body: string;
   visibility: CommentVisibility;
+  /** Mentioned people who may read the comment (checked when it was written). */
+  mentionIds: Types.ObjectId[];
   editedAt: Date | null;
   deletedAt: Date | null;
   deletedBy: Types.ObjectId | null;
@@ -145,8 +149,10 @@ const commentSchema = new Schema<IComment>(
     requestId: { type: Schema.Types.ObjectId, ref: 'Request', required: true },
     authorId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     authorRole: { type: String, enum: PROJECT_ROLES, required: true },
+    parentId: { type: Schema.Types.ObjectId, ref: 'Comment', default: null },
     body: { type: String, default: '', maxlength: 5_000 },
     visibility: { type: String, enum: COMMENT_VISIBILITIES, required: true },
+    mentionIds: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
     editedAt: { type: Date, default: null },
     deletedAt: { type: Date, default: null },
     deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },

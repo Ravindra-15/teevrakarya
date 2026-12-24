@@ -28,6 +28,8 @@ export default defineConfig(({ mode }) => {
       // Source maps are generated for debugging but not linked from the public files.
       sourcemap: 'hidden',
       target: 'es2022',
+      // three.js (~700 kB) is one chunk on its own and loads only when the 3D map is opened.
+      chunkSizeWarningLimit: 800,
       rolldownOptions: {
         output: {
           codeSplitting: {
@@ -37,6 +39,8 @@ export default defineConfig(({ mode }) => {
                 name: 'react',
                 test: /[\\/]node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/,
               },
+              // The 3D engine: long-cached, downloaded only by people who open the 3D map.
+              { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },
             ],
           },
         },

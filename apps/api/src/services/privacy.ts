@@ -8,6 +8,7 @@ import { AuditEvent } from '../models/events.model';
 import { Feedback, Upload } from '../models/feedback.model';
 import { Invite } from '../models/invite.model';
 import { Project, ProjectMembership } from '../models/project.model';
+import { Comment } from '../models/request.model';
 import { RefreshToken, Session } from '../models/session.model';
 import { User, type UserDoc } from '../models/user.model';
 import { Workspace, WorkspaceMembership } from '../models/workspace.model';
@@ -29,6 +30,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
         feedback,
         uploads,
         answers,
+        comments,
       ] = await Promise.all([
         WorkspaceMembership.find({ userId: user._id }),
         ProjectMembership.find({ userId: user._id }),
@@ -37,9 +39,10 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
         AuditEvent.find({ actorId: user._id }).sort({ at: -1 }).limit(1000),
         Feedback.find({ authorId: user._id }).sort({ createdAt: -1 }).limit(500),
         Upload.find({ uploadedBy: user._id, deletedAt: null }).select(
-          'feedbackId name bytes createdAt',
+          'feedbackId commentId name bytes createdAt',
         ),
         AiAnswer.find({ userId: user._id }).sort({ createdAt: -1 }).limit(500),
+        Comment.find({ authorId: user._id, deletedAt: null }).sort({ createdAt: -1 }).limit(1000),
       ]);
       const workspaces = await Workspace.find({
         _id: {
@@ -56,6 +59,7 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
             ...invitesSent.map((i) => i.projectId),
             ...feedback.map((f) => f.projectId),
             ...answers.map((a) => a.projectId),
+            ...comments.map((c) => c.projectId),
           ],
         },
       });
@@ -103,13 +107,22 @@ export function createPrivacyService({ sessions }: { sessions: SessionService })
           sentAt: f.createdAt.toISOString(),
           notes: f.notes,
           screenshots: uploads
-            .filter((u) => u.feedbackId.equals(f._id))
+            .filter((u) => u.feedbackId?.equals(f._id))
             .map((u) => ({ name: u.name, bytes: u.bytes, uploadedAt: u.createdAt.toISOString() })),
           drafts: f.drafts.map((d) => ({
             title: d.title,
             status: d.status,
             request: d.requestKey,
           })),
+        })),
+        comments: comments.map((comment) => ({
+          project: projectName.get(comment.projectId.toString()) ?? 'Unknown',
+          visibility: comment.visibility,
+          body: comment.body,
+          writtenAt: comment.createdAt.toISOString(),
+          screenshots: uploads
+            .filter((u) => u.commentId?.equals(comment._id))
+            .map((u) => ({ name: u.name, bytes: u.bytes, uploadedAt: u.createdAt.toISOString() })),
         })),
         assistant: answers.map((answer) => ({
           project: projectName.get(answer.projectId.toString()) ?? 'Unknown',

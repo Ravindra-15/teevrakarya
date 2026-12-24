@@ -69,6 +69,34 @@ export function cleanFileName(name: string, index: number): string {
 
 type RequestService = ReturnType<typeof createRequestService>;
 
+/** Checks every file's real type and re-encodes it before anything is stored (feedback and comments). */
+export async function prepareImages(
+  files: IncomingFile[],
+): Promise<(NormalizedImage & { name: string })[]> {
+  const images: (NormalizedImage & { name: string })[] = [];
+  for (const [index, file] of files.entries()) {
+    const name = cleanFileName(file.originalname, index);
+    if (file.size > MAX_UPLOAD_BYTES || file.buffer.length > MAX_UPLOAD_BYTES) {
+      throw new AppError(413, 'PAYLOAD_TOO_LARGE', `“${name}” is larger than 5 MB.`, {
+        fieldErrors: { files: 'Each screenshot must be 5 MB or smaller.' },
+      });
+    }
+    if (!sniffImageType(file.buffer)) {
+      throw new AppError(415, 'UNSUPPORTED_FILE', `“${name}” is not a PNG, JPEG or WebP image.`, {
+        fieldErrors: { files: 'Only PNG, JPEG and WebP screenshots are accepted.' },
+      });
+    }
+    try {
+      images.push({ name, ...(await normalizeImage(file.buffer)) });
+    } catch {
+      throw new AppError(415, 'UNSUPPORTED_FILE', `“${name}” could not be read as an image.`, {
+        fieldErrors: { files: 'This image looks damaged. Try saving it again.' },
+      });
+    }
+  }
+  return images;
+}
+
 /**
  * Feedback intake: people send notes and screenshots; a background job turns them into drafts;
  * the author turns drafts into requests. Every rule is checked here, whatever the UI shows.
@@ -116,7 +144,7 @@ export function createFeedbackService(deps: {
     ]);
     const byFeedback = new Map<string, UploadDoc[]>();
     for (const upload of uploads) {
-      const key = upload.feedbackId.toString();
+      const key = upload.feedbackId?.toString() ?? '';
       byFeedback.set(key, [...(byFeedback.get(key) ?? []), upload]);
     }
     return {
@@ -195,34 +223,6 @@ export function createFeedbackService(deps: {
       });
     }
     return new Types.ObjectId(meetingId);
-  }
-
-  /** Checks every file's real type and re-encodes it before anything is stored. */
-  async function prepareImages(
-    files: IncomingFile[],
-  ): Promise<(NormalizedImage & { name: string })[]> {
-    const images: (NormalizedImage & { name: string })[] = [];
-    for (const [index, file] of files.entries()) {
-      const name = cleanFileName(file.originalname, index);
-      if (file.size > MAX_UPLOAD_BYTES || file.buffer.length > MAX_UPLOAD_BYTES) {
-        throw new AppError(413, 'PAYLOAD_TOO_LARGE', `“${name}” is larger than 5 MB.`, {
-          fieldErrors: { files: 'Each screenshot must be 5 MB or smaller.' },
-        });
-      }
-      if (!sniffImageType(file.buffer)) {
-        throw new AppError(415, 'UNSUPPORTED_FILE', `“${name}” is not a PNG, JPEG or WebP image.`, {
-          fieldErrors: { files: 'Only PNG, JPEG and WebP screenshots are accepted.' },
-        });
-      }
-      try {
-        images.push({ name, ...(await normalizeImage(file.buffer)) });
-      } catch {
-        throw new AppError(415, 'UNSUPPORTED_FILE', `“${name}” could not be read as an image.`, {
-          fieldErrors: { files: 'This image looks damaged. Try saving it again.' },
-        });
-      }
-    }
-    return images;
   }
 
   return {

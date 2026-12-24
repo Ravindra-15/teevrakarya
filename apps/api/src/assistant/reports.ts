@@ -60,17 +60,15 @@ function sectionsFrom(groups: { title: string; requests: RequestDoc[] }[]): Repo
   return sections;
 }
 
-async function priorities(
-  projectId: RequestDoc['projectId'],
-  scope: ViewerScope,
-  today: string,
-): Promise<{ sections: ReportSection[]; notes: string[] }> {
-  const open = await WorkRequest.find({
-    ...visibleRequestsFilter(projectId, scope),
-    status: { $ne: 'client_accepted' },
-  }).limit(1_000);
+/**
+ * What waits for this person, by role (also used by the progress portal). `open` holds the
+ * requests this person may see that the client has not accepted yet.
+ */
+export function roleSections(
+  open: RequestDoc[],
+  scope: Pick<ViewerScope, 'userId' | 'role'>,
+): { title: string; requests: RequestDoc[] }[] {
   const me = scope.userId;
-  const notDone = open.filter((request) => request.status !== 'done');
   const awaitingClient = open.filter(
     (request) =>
       request.status === 'requested' && needsClientConfirmation(request) && !request.confirmedAt,
@@ -120,6 +118,24 @@ async function priorities(
       });
       break;
   }
+  return mine;
+}
+
+async function priorities(
+  projectId: RequestDoc['projectId'],
+  scope: ViewerScope,
+  today: string,
+): Promise<{ sections: ReportSection[]; notes: string[] }> {
+  const open = await WorkRequest.find({
+    ...visibleRequestsFilter(projectId, scope),
+    status: { $ne: 'client_accepted' },
+  }).limit(1_000);
+  const notDone = open.filter((request) => request.status !== 'done');
+  const awaitingClient = open.filter(
+    (request) =>
+      request.status === 'requested' && needsClientConfirmation(request) && !request.confirmedAt,
+  );
+  const mine = roleSections(open, scope);
   const sections = sectionsFrom([
     ...mine,
     {

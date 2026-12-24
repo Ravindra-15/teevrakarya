@@ -18,6 +18,8 @@ export const PERMISSION_LABELS: Record<ProjectPermission, string> = {
   'feedback.moderate': 'Delete feedback and release held-back screenshots',
   'assistant.ask': 'Ask the project assistant (answers use what you can see)',
   'report.daily': 'Create daily reports to share on WhatsApp',
+  'release.manage': 'Draft and publish release notes for the client',
+  'release.view': 'Read published release notes',
   'comment.moderate': 'Remove other people’s comments',
   'request.move': 'Move cards on the board',
   'request.moveAssigned': 'Move your own assigned work',

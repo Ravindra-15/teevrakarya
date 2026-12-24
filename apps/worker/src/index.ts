@@ -1,6 +1,8 @@
 import { connectDb, disconnectDb } from '@teevrakarya/api/db';
+import { createReleasePolisher } from '@teevrakarya/api/assistant';
 import {
   createAiAdapter,
+  createAttachmentChecker,
   createFileStore,
   createIntakeProcessor,
   createOutboxRealtime,
@@ -40,8 +42,9 @@ const reader = env.OCR_ENABLED ? createTesseractReader(logger) : null;
 // A separate process: live updates go through the MongoDB outbox to the API.
 const realtime = createOutboxRealtime(logger);
 const embedder = embedderFromEnv(env.EMBEDDINGS, { cacheDir: env.MODELS_DIR, logger });
+const store = createFileStore(env);
 const processFeedback = createIntakeProcessor({
-  store: createFileStore(env),
+  store,
   reader,
   ai: createAiAdapter(env),
   realtime,
@@ -66,7 +69,11 @@ const assistant = createWorkerAssistant({
   logger,
   ...(env.AI_SUGGEST_THRESHOLD !== undefined ? { suggestThreshold: env.AI_SUGGEST_THRESHOLD } : {}),
 });
-registerJobs(queue, { mailer, logger, processFeedback, code, assistant });
+const portal = {
+  checkAttachments: createAttachmentChecker({ store, reader, realtime, logger }),
+  polishReleaseNote: createReleasePolisher({ ai: createAiAdapter(env), realtime, logger }),
+};
+registerJobs(queue, { mailer, logger, processFeedback, code, assistant, portal });
 await queue.start();
 // Requests created before embeddings were on (or under another model) get theirs now.
 if (embedder) await queue.enqueue('ai.backfill', {});

@@ -10,6 +10,7 @@ import { useEffect, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/use-auth';
 import { assistantKeys } from '@/features/assistant/queries';
+import { portalKeys } from '@/features/portal/queries';
 import { codeKeys } from '@/features/code/queries';
 import { feedbackKeys } from '@/features/feedback/queries';
 import { notificationKeys } from '@/features/notifications/queries';
@@ -41,6 +42,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         void queryClient.invalidateQueries({ queryKey });
 
       const onRequest = ({ projectId, key }: RequestEvent) => {
+        invalidate(portalKeys.progress(projectId));
+        invalidate(portalKeys.map(projectId));
         invalidate(requestKeys.list(projectId));
         invalidate(requestKeys.detail(projectId, key));
         invalidate(codeKeys.request(projectId, key));
@@ -60,6 +63,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         invalidate(codeKeys.commits(projectId));
         invalidate(codeKeys.available(projectId));
         invalidate(codeKeys.suggestions(projectId));
+        invalidate(portalKeys.map(projectId));
+      };
+      const onRelease = ({ projectId }: ProjectEvent) => {
+        invalidate(portalKeys.releases(projectId));
+        invalidate(portalKeys.progress(projectId));
       };
       const onAnswer = ({ projectId }: AnswerEvent) => invalidate(assistantKeys.answers(projectId));
       const onFeedback = ({ projectId, feedbackId }: FeedbackEvent) => {
@@ -95,6 +103,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socket.on('feedback.changed', onFeedback);
       socket.on('repos.changed', onRepos);
       socket.on('assistant.answered', onAnswer);
+      socket.on('release.changed', onRelease);
       socket.on('members.changed', onMembers);
       socket.on('project.changed', onProject);
       socket.on('access.revoked', onAccess);
@@ -110,6 +119,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         socket.off('feedback.changed', onFeedback);
         socket.off('repos.changed', onRepos);
         socket.off('assistant.answered', onAnswer);
+        socket.off('release.changed', onRelease);
         socket.off('members.changed', onMembers);
         socket.off('project.changed', onProject);
         socket.off('access.revoked', onAccess);

@@ -93,6 +93,15 @@ export function PrivacyPage() {
               you can clear them at any time.
             </li>
             <li>
+              Screenshots added to comments get the same check: until it finishes only you and the
+              project manager see them, and anything that looks like an invoice or bank document
+              stays with the project manager. Removing a comment deletes its screenshots.
+            </li>
+            <li>
+              Release notes are written for clients from finished requests only: never internal
+              tasks, code or money. If an AI service is turned on, only those lines are sent to it.
+            </li>
+            <li>
               Voice notes are turned into text by your browser (in Chrome, by Google’s speech
               service). We receive only the text.
             </li>

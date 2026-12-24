@@ -492,13 +492,18 @@ export function createRequestService({
     },
 
     /** Moves (or reorders) a card. The shared rules decide who may move it where. */
+    /**
+     * Moves a card. Reopening needs a reason and accepting may carry a note: both are posted as
+     * a shared comment, whose id comes back so screenshots can be added to it.
+     */
     async move(
       access: ProjectAccess,
       user: UserDoc,
       key: string,
       input: MoveRequestInput,
       meta: RequestMeta,
-    ): Promise<RequestDto> {
+    ): Promise<{ request: RequestDto; commentId: string | null }> {
+      let commentId: string | null = null;
       const request = await findRequest(access, key);
       if (request.archivedAt)
         throw new AppError(400, 'MOVE_NOT_ALLOWED', 'Restore this request before moving it.');
@@ -545,7 +550,7 @@ export function createRequestService({
           reopening ? { reopenCount: 1 } : {},
         );
         if (from === to) return saved;
-        if (reopening && input.comment) {
+        if ((reopening || to === 'client_accepted') && input.comment) {
           const comment = new Comment({
             projectId: request.projectId,
             requestId: request._id,
@@ -555,6 +560,7 @@ export function createRequestService({
             visibility: 'shared',
           });
           await comment.save({ session });
+          commentId = comment.id;
         }
         const action = reopening
           ? 'request.reopened'
@@ -573,7 +579,7 @@ export function createRequestService({
       });
       publish(access, updated);
       if (from !== to) await notifications.requestMoved(access, updated, user, from, to);
-      return toDto(updated, viewerOf(access, user.id));
+      return { request: await toDto(updated, viewerOf(access, user.id)), commentId };
     },
 
     /** The client owner confirms a client member's request so the PM can approve it. */

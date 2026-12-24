@@ -7,7 +7,11 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFakeGitHub } from '@teevrakarya/api/github';
-import { createIntakeProcessor, createDatabaseStore } from '@teevrakarya/api/intake';
+import {
+  createAttachmentChecker,
+  createDatabaseStore,
+  createIntakeProcessor,
+} from '@teevrakarya/api/intake';
 import { createQueue } from '@teevrakarya/api/queue';
 import {
   connectDb,
@@ -20,7 +24,7 @@ import {
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { createFileMailer } from './email/mailer';
 import { createWorkerAssistant, createWorkerCodeProcessor, intakeSimilarity } from './code';
-import { createHashingEmbedder } from '@teevrakarya/api/assistant';
+import { createHashingEmbedder, createReleasePolisher } from '@teevrakarya/api/assistant';
 import { registerJobs } from './jobs';
 import { createTesseractReader } from './ocr';
 
@@ -129,6 +133,10 @@ const embedder = createHashingEmbedder();
 registerJobs(queue, {
   mailer: createFileMailer(outbox),
   logger,
+  portal: {
+    checkAttachments: createAttachmentChecker({ store, reader, realtime: api.realtime, logger }),
+    polishReleaseNote: createReleasePolisher({ ai: null, realtime: api.realtime, logger }),
+  },
   processFeedback: createIntakeProcessor({
     store,
     reader,

@@ -1,10 +1,13 @@
 import {
+  ATTACH_WINDOW_MINUTES,
+  MAX_COMMENT_ATTACHMENTS,
   allowedMoveTargets,
   can,
   canEditRequest,
   canWriteComment,
   isTeamRole,
   needsClientConfirmation,
+  type AttachmentDto,
   type CommentDto,
   type HistoryEventDto,
   type MeetingDto,
@@ -135,6 +138,8 @@ export function toCommentDto(
   comment: CommentDoc,
   viewer: Viewer,
   people: Map<string, PersonRef>,
+  attachments: AttachmentDto[] = [],
+  now = Date.now(),
 ): CommentDto {
   const isAuthor = comment.authorId.toString() === viewer.userId;
   const deleted = Boolean(comment.deletedAt);
@@ -142,8 +147,21 @@ export function toCommentDto(
   return {
     id: comment.id,
     requestId: comment.requestId.toString(),
+    parentId: comment.parentId?.toString() ?? null,
     body: deleted ? '' : comment.body,
     visibility: comment.visibility,
+    mentions: deleted
+      ? []
+      : comment.mentionIds.flatMap((id) => {
+          const person = people.get(id.toString());
+          return person ? [person] : [];
+        }),
+    attachments: deleted ? [] : attachments,
+    canAttach:
+      !deleted &&
+      isAuthor &&
+      now - comment.createdAt.getTime() < ATTACH_WINDOW_MINUTES * 60_000 &&
+      attachments.length < MAX_COMMENT_ATTACHMENTS,
     author: author ? { ...author, role: comment.authorRole } : null,
     createdAt: comment.createdAt.toISOString(),
     editedAt: iso(comment.editedAt),

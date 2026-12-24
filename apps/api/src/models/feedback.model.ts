@@ -107,13 +107,18 @@ feedbackSchema.index({ projectId: 1, authorId: 1, createdAt: -1 });
 export type FeedbackDoc = HydratedDocument<IFeedback>;
 export const Feedback = model<IFeedback>('Feedback', feedbackSchema);
 
-/** A screenshot. The bytes live in the file store (MongoDB or Cloudinary), never on disk. */
+/**
+ * A screenshot sent with feedback, or attached to a comment (Phase 7). The bytes live in the file
+ * store (MongoDB or Cloudinary), never on disk.
+ */
 export interface IUpload {
   projectId: Types.ObjectId;
   workspaceId: Types.ObjectId;
-  feedbackId: Types.ObjectId;
+  /** Exactly one of feedbackId and commentId is set. */
+  feedbackId: Types.ObjectId | null;
+  commentId: Types.ObjectId | null;
   uploadedBy: Types.ObjectId;
-  kind: 'screenshot';
+  kind: 'screenshot' | 'attachment';
   /** Original file name, cleaned, for display only. */
   name: string;
   storage: 'database' | 'cloudinary';
@@ -140,9 +145,10 @@ const uploadSchema = new Schema<IUpload>(
   {
     projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true },
     workspaceId: { type: Schema.Types.ObjectId, ref: 'Workspace', required: true },
-    feedbackId: { type: Schema.Types.ObjectId, ref: 'Feedback', required: true },
+    feedbackId: { type: Schema.Types.ObjectId, ref: 'Feedback', default: null },
+    commentId: { type: Schema.Types.ObjectId, ref: 'Comment', default: null },
     uploadedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    kind: { type: String, enum: ['screenshot'], default: 'screenshot' },
+    kind: { type: String, enum: ['screenshot', 'attachment'], default: 'screenshot' },
     name: { type: String, required: true, maxlength: 120 },
     storage: { type: String, enum: ['database', 'cloudinary'], required: true },
     storageKey: { type: String, required: true },
@@ -163,6 +169,10 @@ const uploadSchema = new Schema<IUpload>(
 );
 
 uploadSchema.index({ feedbackId: 1, createdAt: 1 });
+uploadSchema.index(
+  { commentId: 1, createdAt: 1 },
+  { partialFilterExpression: { kind: 'attachment' } },
+);
 uploadSchema.index({ projectId: 1 });
 
 export type UploadDoc = HydratedDocument<IUpload>;

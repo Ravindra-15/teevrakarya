@@ -62,6 +62,7 @@ import { useProjectMembers } from '@/features/projects/queries';
 import { useFormatters } from '@/hooks/use-formatters';
 import { isApiError } from '@/lib/errors';
 import { CommentsPanel } from './CommentsPanel';
+import { AcceptDialog } from './ReopenDialog';
 import {
   useArchiveRequest,
   useConfirmRequest,
@@ -148,6 +149,7 @@ function RequestDetail({
   const members = useProjectMembers(project.id);
   const [editingText, setEditingText] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [accepting, setAccepting] = useState(false);
   const archived = Boolean(request.archivedAt);
 
   const save = (changes: Omit<UpdateRequestInput, 'version'>, message?: string) =>
@@ -225,7 +227,7 @@ function RequestDetail({
             </Button>
           ) : null}
           {request.can.moveTo.includes('client_accepted') ? (
-            <Button size="sm" onClick={() => moveTo('client_accepted')} disabled={move.isPending}>
+            <Button size="sm" onClick={() => setAccepting(true)} disabled={move.isPending}>
               <CheckCheck /> Accept
             </Button>
           ) : null}
@@ -492,6 +494,11 @@ function RequestDetail({
         <CommentsPanel projectId={project.id} request={request} />
       </div>
 
+      <AcceptDialog
+        projectId={project.id}
+        request={accepting ? request : null}
+        onClose={() => setAccepting(false)}
+      />
       <ConfirmDialog
         open={archiving}
         onOpenChange={setArchiving}

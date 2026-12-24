@@ -1,5 +1,6 @@
 /** Feedback intake building blocks, shared by the API and the worker. */
 export * from './ai-providers';
+export * from './attachments';
 export * from './extract';
 export * from './images';
 export * from './processor';

@@ -15,9 +15,11 @@ import { createInviteService } from './invites';
 import { createMeetingService } from './meetings';
 import { createNotificationService } from './notifications';
 import { createNotifier } from './notifier';
+import { createPortalService } from './portal';
 import { createPrivacyService } from './privacy';
 import { createProfileService } from './profile';
 import { createProjectService } from './projects';
+import { createReleaseService } from './releases';
 import { createRequestService } from './requests';
 import { createSessionService } from './sessions';
 import type { AppDeps } from './types';
@@ -99,8 +101,17 @@ export function createServices(deps: AppDeps) {
       requests,
       logger: deps.logger,
     }),
-    comments: createCommentService({ realtime, notifications }),
+    comments: createCommentService({
+      realtime,
+      notifications,
+      queue: deps.queue,
+      store,
+      secret: deps.env.JWT_ACCESS_SECRET,
+      logger: deps.logger,
+    }),
     meetings: createMeetingService({ realtime }),
+    portal: createPortalService(),
+    releases: createReleaseService({ queue: deps.queue, realtime, notifications }),
     history: createHistoryService(),
     github: createGithubService({
       gateway,

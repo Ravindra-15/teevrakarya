@@ -287,16 +287,19 @@ export function createNotificationService({
       }),
 
     /** Notify people involved in the request, but only those allowed to read this comment. */
+    /** People mentioned get their own notice instead (`exclude`), never two. */
     commentAdded: (
       access: ProjectAccess,
       request: RequestDoc,
       comment: CommentDoc,
       actor: UserDoc,
+      exclude: string[] = [],
     ) =>
       safely(async () => {
         const previous = await Comment.find({ requestId: request._id, deletedAt: null }).distinct(
           'authorId',
         );
+        const skip = new Set(exclude);
         await deliver({
           access,
           request,
@@ -304,7 +307,77 @@ export function createNotificationService({
           type: 'comment.added',
           title: `${actor.name} commented on ${request.key}`,
           body: comment.body,
-          recipients: [request.createdBy, ...request.assigneeIds, ...previous],
+          recipients: [request.createdBy, ...request.assigneeIds, ...previous].filter(
+            (id) => !skip.has(String(id)),
+          ),
+          allow: (role) => canReadComment(role, comment.visibility),
+        });
+      }),
+
+    /**
+     * A notice for people in a project that is not about one request (for example new release
+     * notes). In-app for everyone listed; an email too when the type sends emails.
+     */
+    projectNotice: (input: {
+      access: ProjectAccess;
+      actor: UserDoc | null;
+      userIds: string[];
+      type: NotificationType;
+      title: string;
+      body: string;
+      url: string;
+    }) =>
+      safely(async () => {
+        const ids = input.userIds.filter((id) => id !== input.actor?.id);
+        await notifyInApp(realtime, {
+          project: input.access.project,
+          userIds: ids,
+          type: input.type,
+          title: input.title,
+          body: input.body,
+          url: input.url,
+          actorId: input.actor?._id ?? null,
+        });
+        if (!EMAIL_NOTIFICATION_TYPES.includes(input.type) || ids.length === 0) return;
+        const users = await User.find({ _id: { $in: ids }, deletedAt: null });
+        for (const user of users) {
+          if (!user.emailNotifications) continue;
+          await queue
+            .enqueue('email.send', {
+              template: 'notification',
+              to: user.email,
+              data: {
+                name: user.name,
+                title: input.title,
+                body: shorten(input.body),
+                projectName: input.access.project.name,
+                url: new URL(input.url, env.WEB_URL).toString(),
+              },
+            })
+            .catch((error: unknown) =>
+              logger.error({ err: error }, 'Could not queue notification email'),
+            );
+        }
+      }),
+
+    /** @mentions: the comment service already kept only people who may read the comment. */
+    commentMentioned: (
+      access: ProjectAccess,
+      request: RequestDoc,
+      comment: CommentDoc,
+      actor: UserDoc,
+      userIds: string[],
+    ) =>
+      safely(async () => {
+        if (userIds.length === 0) return;
+        await deliver({
+          access,
+          request,
+          actor,
+          type: 'comment.mentioned',
+          title: `${actor.name} mentioned you on ${request.key}`,
+          body: comment.body,
+          recipients: userIds,
           allow: (role) => canReadComment(role, comment.visibility),
         });
       }),

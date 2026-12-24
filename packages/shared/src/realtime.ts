@@ -51,6 +51,8 @@ export interface ServerToClientEvents {
   'notification.created': (event: NotificationEvent) => void;
   /** Your question or report is ready (sent to you only). */
   'assistant.answered': (event: AnswerEvent) => void;
+  /** Release notes changed (drafts: team room only; published: everyone). */
+  'release.changed': (event: ProjectEvent) => void;
   presence: (event: PresenceEvent) => void;
 }
 
@@ -67,6 +69,12 @@ export const NOTIFICATION_TYPES = [
   'request.reopened',
   'request.accepted',
   'comment.added',
+  /** Someone mentioned you in a comment you can read. */
+  'comment.mentioned',
+  /** Project managers: a comment screenshot looked like an invoice or bank document. */
+  'comment.held_attachment',
+  /** New release notes were published for a project you are in. */
+  'release.published',
   /** Your feedback was read and split into drafts. */
   'feedback.ready',
   /** Project managers: a screenshot looked like an invoice or bank document. */
@@ -83,6 +91,8 @@ export const EMAIL_NOTIFICATION_TYPES: readonly NotificationType[] = [
   'request.done',
   'request.reopened',
   'comment.added',
+  'comment.mentioned',
+  'release.published',
 ];
 
 export interface NotificationDto {

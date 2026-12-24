@@ -85,6 +85,12 @@ export const answerJobSchema = z.object({ answerId: objectId });
 /** Embed requests that have no embedding for the current model yet. */
 export const backfillJobSchema = z.object({ projectId: objectId.optional() });
 
+/** Read a comment's screenshots and hold back anything that looks like an invoice or bank document. */
+export const checkAttachmentsJobSchema = z.object({ commentId: objectId });
+
+/** Polish a release note draft's wording with AI (the facts stay the same). */
+export const releaseNotesJobSchema = z.object({ releaseNoteId: objectId });
+
 export const JOB_SCHEMAS = {
   'email.send': sendEmailJobSchema,
   'feedback.process': processFeedbackJobSchema,
@@ -95,6 +101,8 @@ export const JOB_SCHEMAS = {
   'ai.match_commits': matchCommitsJobSchema,
   'ai.answer': answerJobSchema,
   'ai.backfill': backfillJobSchema,
+  'comment.check_attachments': checkAttachmentsJobSchema,
+  'ai.release_notes': releaseNotesJobSchema,
 } as const;
 
 export type JobName = keyof typeof JOB_SCHEMAS;

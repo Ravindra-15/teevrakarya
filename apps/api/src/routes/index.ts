@@ -3,6 +3,7 @@ import type { Env } from '../config/env';
 import { createAssistantController } from '../controllers/assistant.controller';
 import { createAuthController } from '../controllers/auth.controller';
 import { createFeedbackController } from '../controllers/feedback.controller';
+import { createPortalController } from '../controllers/portal.controller';
 import { createGithubController } from '../controllers/github.controller';
 import { createInvitesController } from '../controllers/invites.controller';
 import { createMeController } from '../controllers/me.controller';
@@ -39,6 +40,7 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
   const work = createRequestsController({ services });
   const notifications = createNotificationsController({ services });
   const feedback = createFeedbackController({ services });
+  const portal = createPortalController({ services });
   const github = createGithubController({ services });
   const assistant = createAssistantController({ services });
 
@@ -156,12 +158,59 @@ export function createApiRouter({ services, env, limiters, auth }: RouterDeps): 
     requirePermission('project.view'),
     work.updateComment,
   );
+  // Permission and rate limit run before the upload is read, as for feedback.
+  scoped.post(
+    '/requests/:key/comments/:commentId/attachments',
+    requirePermission('project.view'),
+    limiters.upload,
+    acceptScreenshots,
+    portal.attach,
+  );
+  scoped.post(
+    '/requests/:key/comments/:commentId/attachments/:uploadId/release',
+    requirePermission('comment.moderate'),
+    portal.releaseAttachment,
+  );
   scoped.delete(
     '/requests/:key/comments/:commentId',
     requirePermission('project.view'),
     work.deleteComment,
   );
   scoped.get('/meetings', requirePermission('project.view'), work.listMeetings);
+  // ---- Client portal, feature map and release notes (Phase 7) ----
+  scoped.get('/progress', requirePermission('progress.viewSummary'), portal.progress);
+  scoped.get('/map', requirePermission('progress.viewSummary'), portal.map);
+  scoped.get('/release-notes', requirePermission('release.view'), portal.listReleases);
+  scoped.get('/release-notes/:noteId', requirePermission('release.view'), portal.getRelease);
+  scoped.post(
+    '/release-notes',
+    requirePermission('release.manage'),
+    limiters.write,
+    portal.createRelease,
+  );
+  scoped.patch(
+    '/release-notes/:noteId',
+    requirePermission('release.manage'),
+    limiters.write,
+    portal.updateRelease,
+  );
+  scoped.post(
+    '/release-notes/:noteId/polish',
+    requirePermission('release.manage'),
+    limiters.assistant,
+    portal.polishRelease,
+  );
+  scoped.post(
+    '/release-notes/:noteId/publish',
+    requirePermission('release.manage'),
+    limiters.write,
+    portal.publishRelease,
+  );
+  scoped.delete(
+    '/release-notes/:noteId',
+    requirePermission('release.manage'),
+    portal.deleteRelease,
+  );
   scoped.post('/meetings', requirePermission('meeting.manage'), work.createMeeting);
   scoped.patch('/meetings/:meetingId', requirePermission('meeting.manage'), work.updateMeeting);
   scoped.get(

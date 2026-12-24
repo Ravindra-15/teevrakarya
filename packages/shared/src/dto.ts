@@ -15,6 +15,7 @@ import type {
 } from './intake';
 import type { BudgetStatus, ProjectPermission } from './permissions';
 import type { CommentVisibility, RequestPriority, RequestStatus, RequestType } from './requests';
+import type { AttachmentDto } from './portal';
 import type { ProjectRole, WorkspaceRole } from './roles';
 import type { SensitiveReason } from './sensitive';
 
@@ -204,8 +205,15 @@ export interface RequestDto {
 export interface CommentDto {
   id: string;
   requestId: string;
+  /** Set on replies: the top-level comment they answer. */
+  parentId: string | null;
   body: string;
   visibility: CommentVisibility;
+  /** People mentioned in the text (only those who can read it). */
+  mentions: PersonRef[];
+  attachments: AttachmentDto[];
+  /** The author may still add screenshots (their own comment, within the hour, under the limit). */
+  canAttach: boolean;
   author: (PersonRef & { role: ProjectRole | null }) | null;
   createdAt: string;
   editedAt: string | null;

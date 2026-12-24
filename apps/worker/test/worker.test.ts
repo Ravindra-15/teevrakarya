@@ -25,6 +25,10 @@ const noAssistant = {
   matchCommits: () => Promise.resolve(0),
   answer: () => Promise.resolve(),
 };
+const noPortal = {
+  checkAttachments: () => Promise.resolve(0),
+  polishReleaseNote: () => Promise.resolve(),
+};
 
 describe('email templates', () => {
   it('renders the verification email with a working link', () => {
@@ -101,6 +105,7 @@ describe('email job', () => {
       processFeedback: () => Promise.resolve(),
       code: noCode,
       assistant: noAssistant,
+      portal: noPortal,
     });
     await queue.start();
 
@@ -199,6 +204,7 @@ describe('feedback job', () => {
       processFeedback: (feedbackId, meta) => Promise.resolve(void calls.push({ feedbackId, meta })),
       code: noCode,
       assistant: noAssistant,
+      portal: noPortal,
     });
     await queue.start();
     await queue.enqueue('feedback.process', { feedbackId: '64b7f0c2a1b2c3d4e5f60718' });
@@ -250,6 +256,7 @@ describe('GitHub jobs', () => {
         catchUpRepository: (id) => Promise.resolve(void calls.push(`catch-up ${id}`)),
       },
       assistant: noAssistant,
+      portal: noPortal,
     });
     await queue.start();
     const repositoryId = '64b7f0c2a1b2c3d4e5f60718';
@@ -271,6 +278,31 @@ describe('GitHub jobs', () => {
   });
 });
 
+describe('portal jobs', () => {
+  it('routes comment screenshot checks and release notes polishing', async () => {
+    const calls: string[] = [];
+    const queue = new MemoryQueue();
+    registerJobs(queue, {
+      mailer: { name: 'fake', send: () => Promise.resolve() },
+      logger: silent,
+      processFeedback: () => Promise.resolve(),
+      code: noCode,
+      assistant: noAssistant,
+      portal: {
+        checkAttachments: (id) => Promise.resolve(void calls.push(`check ${id}`)).then(() => 0),
+        polishReleaseNote: (id, meta) =>
+          Promise.resolve(void calls.push(`polish ${id} ${meta.maxAttempts}`)),
+      },
+    });
+    await queue.start();
+    const id = '64b7f0c2a1b2c3d4e5f60718';
+    await queue.enqueue('comment.check_attachments', { commentId: id });
+    await queue.enqueue('ai.release_notes', { releaseNoteId: id });
+    await queue.drain();
+    expect(calls).toEqual([`check ${id}`, `polish ${id} 1`]);
+  });
+});
+
 describe('assistant jobs', () => {
   it('routes embeddings, backfills, matching and answers to the assistant', async () => {
     const calls: string[] = [];
@@ -287,6 +319,7 @@ describe('assistant jobs', () => {
           Promise.resolve(void calls.push(`match ${id} ${shas.length}`)).then(() => 0),
         answer: (id) => Promise.resolve(void calls.push(`answer ${id}`)),
       },
+      portal: noPortal,
     });
     await queue.start();
     const id = '64b7f0c2a1b2c3d4e5f60718';

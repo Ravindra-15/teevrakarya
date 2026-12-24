@@ -12,3 +12,4 @@ export * from './feedback.model';
 export * from './realtime-event.model';
 export * from './github.model';
 export * from './assistant.model';
+export * from './portal.model';

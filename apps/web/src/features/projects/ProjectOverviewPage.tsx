@@ -39,7 +39,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useFormatters } from '@/hooks/use-formatters';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { PERMISSION_LABELS } from '@/lib/permission-labels';
-import { RequestSummary } from '../requests/RequestSummary';
+import { ProgressPortal } from '../portal/ProgressPortal';
 import { useProjectContext } from './project-context';
 import { useUpdateProject } from './queries';
 
@@ -53,13 +53,13 @@ export function ProjectOverviewPage() {
       <div className="grid content-start gap-6 lg:col-span-2">
         <Card>
           <CardHeader>
-            <CardTitle>Requests</CardTitle>
+            <CardTitle>Progress</CardTitle>
             <CardDescription>
-              Each request gets an ID like {project.keyPrefix}-1, {project.keyPrefix}-2 and so on.
+              Every request, from the meeting that asked for it to the client accepting it.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <RequestSummary project={project} />
+            <ProgressPortal project={project} />
           </CardContent>
         </Card>
 

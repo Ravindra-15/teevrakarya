@@ -31,6 +31,8 @@ export const ERROR_CODES = [
   'PAYLOAD_TOO_LARGE',
   'UNSUPPORTED_FILE',
   'TOO_MANY_FILES',
+  // Screenshots can be added to a comment only within an hour of writing it.
+  'ATTACH_WINDOW_CLOSED',
   'DRAFT_ALREADY_HANDLED',
   'GITHUB_NOT_CONFIGURED',
   'GITHUB_UNAVAILABLE',

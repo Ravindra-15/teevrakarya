@@ -130,11 +130,12 @@ export function useUpdateRequest(projectId: string) {
 export function useMoveRequest(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    /** Returns the comment posted with a reopen reason or acceptance note, if any. */
     mutationFn: ({ key, ...body }: MoveRequestInput & { key: string }) =>
-      api<{ request: RequestDto }>(`${base(projectId)}/requests/${key}/move`, {
-        method: 'POST',
-        body,
-      }).then((res) => res.request),
+      api<{ request: RequestDto; commentId: string | null }>(
+        `${base(projectId)}/requests/${key}/move`,
+        { method: 'POST', body },
+      ),
     onMutate: async (variables) => {
       await queryClient.cancelQueries({ queryKey: requestKeys.list(projectId) });
       const previous = queryClient.getQueryData<RequestDto[]>(requestKeys.list(projectId));
@@ -152,12 +153,13 @@ export function useMoveRequest(projectId: string) {
         queryClient.setQueryData(requestKeys.list(projectId), context.previous);
       if (!handleConflict(queryClient, projectId, error)) toast.error(error.message);
     },
-    onSuccess: (request) => {
+    onSuccess: ({ request }) => {
       storeRequest(queryClient, projectId, request);
       void queryClient.invalidateQueries({
         queryKey: requestKeys.comments(projectId, request.key),
       });
       void queryClient.invalidateQueries({ queryKey: requestKeys.history(projectId) });
+      void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'progress'] });
     },
   });
 }
@@ -225,6 +227,35 @@ export function useAddComment(projectId: string, key: string) {
         method: 'POST',
         body,
       }),
+    onSuccess: refresh,
+  });
+}
+
+/** Screenshots for your own comment (sent as multipart form data). */
+export function useAttachScreenshots(projectId: string, key: string) {
+  const refresh = useRefreshComments(projectId, key);
+  return useMutation({
+    mutationFn: ({ commentId, files }: { commentId: string; files: File[] }) => {
+      const form = new FormData();
+      for (const file of files) form.append('files', file, file.name);
+      return api<{ comment: CommentDto }>(
+        `${base(projectId)}/requests/${key}/comments/${commentId}/attachments`,
+        { method: 'POST', body: form },
+      );
+    },
+    onSuccess: refresh,
+  });
+}
+
+/** Project managers: show a screenshot that was held back by mistake. */
+export function useReleaseAttachment(projectId: string, key: string) {
+  const refresh = useRefreshComments(projectId, key);
+  return useMutation({
+    mutationFn: ({ commentId, uploadId }: { commentId: string; uploadId: string }) =>
+      api(
+        `${base(projectId)}/requests/${key}/comments/${commentId}/attachments/${uploadId}/release`,
+        { method: 'POST' },
+      ),
     onSuccess: refresh,
   });
 }

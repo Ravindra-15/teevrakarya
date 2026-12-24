@@ -119,6 +119,14 @@ export const commentBodySchema = z
 export const createCommentSchema = z.object({
   body: commentBodySchema,
   visibility: z.enum(COMMENT_VISIBILITIES),
+  /** A reply to this top-level comment (one level of replies). */
+  parentId: objectIdSchema.optional(),
+  /** People mentioned with @name. The server keeps only those who may read the comment. */
+  mentions: z
+    .array(objectIdSchema)
+    .max(10, { error: 'Mention up to 10 people' })
+    .transform((ids) => [...new Set(ids.map((id) => id.toLowerCase()))])
+    .optional(),
 });
 export type CreateCommentInput = z.infer<typeof createCommentSchema>;
 

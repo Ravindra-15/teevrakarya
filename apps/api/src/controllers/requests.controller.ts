@@ -57,14 +57,14 @@ export function createRequestsController({ services }: { services: Services }) {
 
     move: async (req: Request, res: Response) => {
       const input = moveRequestSchema.parse(req.body);
-      const request = await requests.move(
+      const moved = await requests.move(
         getProjectContext(req),
         getAuth(req).user,
         key(req),
         input,
         requestMeta(req),
       );
-      res.json({ request });
+      res.json(moved);
     },
 
     confirm: async (req: Request, res: Response) => {
