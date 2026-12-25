@@ -74,6 +74,19 @@ describe('AI providers', () => {
     expect(calls[0]?.url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect(headersOf(calls[0]).authorization).toBe('Bearer gsk_x');
     expect(bodyOf(calls[0]).response_format).toEqual({ type: 'json_object' });
+    expect(bodyOf(calls[0]).reasoning_effort).toBeUndefined();
+  });
+
+  it('Groq keeps reasoning light for gpt-oss models', async () => {
+    const { fn, calls } = fakeFetch(200, { choices: [{ message: { content: '{"a":1}' } }] });
+    const ai = createGroqAdapter({
+      apiKey: 'gsk_x',
+      model: 'openai/gpt-oss-120b',
+      timeoutMs: 1_000,
+      fetchImpl: fn,
+    });
+    await ai.completeJson(request);
+    expect(bodyOf(calls[0]).reasoning_effort).toBe('low');
   });
 
   it('Gemini sends the key in a header (never the URL) and joins the reply parts', async () => {

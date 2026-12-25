@@ -211,7 +211,7 @@ Later (v2): learned time estimates, Slack/Discord notifications, GitLab.
 - Cache results; AI only in background jobs; rate-limit per project.
 - Confidence cutoff for commit matching: below it, suggest nothing; above it, a person confirms.
 - If the free limit is hit, jobs wait and retry; the app keeps working without AI.
-- Providers (Phase 4): `AI_PROVIDER=none|ollama|groq|gemini`; default models `llama3.2`, `llama-3.3-70b-versatile`, `gemini-2.5-flash` (override with `AI_MODEL`). The Gemini key is sent in a header, never in the URL.
+- Providers (Phase 4): `AI_PROVIDER=none|ollama|groq|gemini`; default models `llama3.2`, `openai/gpt-oss-120b` (Groq retired `llama-3.3-70b-versatile` in 2026), `gemini-2.5-flash` (override with `AI_MODEL`). The Gemini key is sent in a header, never in the URL.
 - Prompt safety: feedback is fenced as data and the model is told to ignore instructions inside it; its output can only become drafts that a person checks.
 - OCR: Tesseract.js with the English data bundled in `node_modules` (no download at runtime), one image at a time per worker.
 - Phase 6: embeddings and vector search as described in section 3; the assistant's prompts fence the facts as data, and the facts hold only what the reader may see. Every reply is validated with Zod and only valid replies are cached.

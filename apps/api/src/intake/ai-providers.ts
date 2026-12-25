@@ -22,7 +22,8 @@ export class AiConfigError extends Error {
 
 export const DEFAULT_MODELS = {
   ollama: 'llama3.2',
-  groq: 'llama-3.3-70b-versatile',
+  // Groq retired llama-3.3-70b-versatile; gpt-oss-120b is on the free tier with JSON mode.
+  groq: 'openai/gpt-oss-120b',
   gemini: 'gemini-2.5-flash',
 } as const;
 
@@ -127,6 +128,9 @@ export function createGroqAdapter(options: {
           temperature: request.temperature ?? 0.2,
           max_completion_tokens: request.maxOutputTokens ?? 2_048,
           response_format: { type: 'json_object' },
+          // Reasoning models spend completion tokens on thinking first. These are short JSON
+          // tasks, so keep the thinking light: it leaves room for the answer and the free quota.
+          ...(options.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
         },
         { authorization: `Bearer ${options.apiKey}` },
         options.timeoutMs,
